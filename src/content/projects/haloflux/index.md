@@ -2,6 +2,7 @@
 title: "HALOFLUX"
 description: "全屏节拍光环可视化。HALOFLUX by Ryder191。"
 date: "2026-11-05"
+order: 1
 demoURL: "/apps/haloflux/"
 repoURL: "https://github.com/Ryder191/haloflux"
 image: "/images/haloflux.jpg"
