@@ -32,3 +32,6 @@ full-product-knowledge-base.html
 index.html
 viral-calculator.html
 DEPLOY-WORKER.md
+
+# 例外：public/apps 下的入口页必须入库，否则线上演示打不开
+!public/apps/**/index.html
