@@ -134,6 +134,24 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .pill input:checked + span { border-color: var(--oxide); background: var(--oxide-soft); color: var(--oxide); box-shadow: inset 0 0 0 1px var(--oxide); }
 .pill input:focus-visible + span { box-shadow: var(--focus); }
 
+.modes { border: 0; padding: 0; margin: 20px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.modes legend { padding: 0; margin-bottom: 10px; }
+.mode-card { position: relative; cursor: pointer; display: block; }
+.mode-card input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.mode-card > span {
+  display: grid; gap: 2px; height: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px;
+  background: rgba(255,255,255,.55); transition: border-color 0.12s ease, background 0.12s ease;
+}
+.mode-card b { font-size: 15px; }
+.mode-card em { font-style: normal; font-size: 20px; font-family: "Iowan Old Style", Palatino, "Songti SC", serif; }
+.mode-card small { color: var(--soft); font-size: 12px; }
+.mode-card:hover > span { border-color: var(--oxide); }
+.mode-card input:checked + span { border-color: var(--oxide); background: var(--oxide-soft); box-shadow: inset 0 0 0 1px var(--oxide); }
+.mode-card input:checked + span b, .mode-card input:checked + span em { color: var(--oxide); }
+.mode-card input:focus-visible + span { box-shadow: var(--focus); }
+.mode-note { margin-top: 0; }
+.mode-tag { margin-bottom: 6px; }
+
 .ai-body { margin: 14px 0 4px; font-size: 15px; line-height: 1.75; }
 .ai-body:empty { display: none; }
 .ai-body h3 {
@@ -286,6 +304,9 @@ details.methods p { margin: 8px 0; }
   .hero, .split { grid-template-columns: 1fr; }
   .hero > div + div { border-left: 0; border-top: 1px solid var(--line); padding-left: 0; padding-top: 16px; }
   .plan li { grid-template-columns: 1fr; gap: 2px; }
+  .modes { gap: 8px; }
+  .mode-card > span { padding: 10px; }
+  .mode-card em { font-size: 17px; }
 
   .matrix, .rot-layout { grid-template-columns: 1fr; justify-items: center; gap: 20px; }
   .opt-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; gap: 8px; }
@@ -313,6 +334,12 @@ details.methods p { margin: 8px 0; }
   .digit-input { max-width: none; }
   table { font-size: 13px; }
   th, td { padding: 8px 4px; }
+}
+
+@media (max-width: 520px) {
+  .modes { grid-template-columns: 1fr; gap: 6px; }
+  .mode-card > span { grid-template-columns: auto auto 1fr; align-items: baseline; column-gap: 10px; padding: 10px 12px; }
+  .mode-card small { text-align: right; }
 }
 
 @media (max-width: 380px) {

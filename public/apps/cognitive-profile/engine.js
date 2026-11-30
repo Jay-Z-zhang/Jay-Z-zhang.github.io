@@ -6,9 +6,14 @@ const DESIGN = {
     backward: { mean: 4.8, sd: 1.1, se: 0.7 },
     sequence: { mean: 5.2, sd: 1.1, se: 0.7 },
   },
-  search: { mean: 16, sd: 6, se: 0.5 },
-  coding: { mean: 36, sd: 10, se: 0.5 },
+  search: { mean: 26, sd: 6, se: 0.5 },
+  coding: { mean: 45, sd: 10, se: 0.5 },
 };
+
+/** Speed norms are defined per 90 seconds; shorter runs are rescaled to that length. */
+export const SPEED_BASE_SEC = 90;
+
+const MC_SUBTESTS = ["similarities", "vocabulary", "analogies", "matrix", "series", "weights", "rotation"];
 
 export const WEIGHTS = {
   fsiq: { vci: 0.3, pri: 0.32, wmi: 0.22, psi: 0.16 },
@@ -140,9 +145,11 @@ function spanTheta(span, spec) {
   return { theta, se: spec.se, raw: span, n: 9, ss: scaled(theta) };
 }
 
-function speedTheta(net, spec) {
-  const theta = clamp((net - spec.mean) / spec.sd, -3, 3);
-  return { theta, se: spec.se, raw: net, ss: scaled(theta) };
+function speedTheta(net, spec, seconds = SPEED_BASE_SEC) {
+  const factor = SPEED_BASE_SEC / seconds;
+  const theta = clamp((net * factor - spec.mean) / spec.sd, -3, 3);
+  const se = spec.se * Math.sqrt(Math.max(1, factor));
+  return { theta, se, raw: net, ss: scaled(theta), seconds };
 }
 
 /**
@@ -155,47 +162,35 @@ function speedTheta(net, spec) {
  */
 export function scoreSession(input) {
   const { form, answers, span, search, coding } = input;
-  const sub = {
-    similarities: mcSubtest(form.similarities, answers.similarities || []),
-    vocabulary: mcSubtest(form.vocabulary, answers.vocabulary || []),
-    analogies: mcSubtest(form.analogies, answers.analogies || []),
-    matrix: mcSubtest(form.matrix, answers.matrix || []),
-    series: mcSubtest(form.series, answers.series || []),
-    weights: mcSubtest(form.weights, answers.weights || []),
-    rotation: mcSubtest(form.rotation, answers.rotation || []),
-    forward: spanTheta(span.forward, DESIGN.span.forward),
-    backward: spanTheta(span.backward, DESIGN.span.backward),
-    sequence: spanTheta(span.sequence, DESIGN.span.sequence),
-    search: speedTheta(search.correct - search.wrong, DESIGN.search),
-    coding: speedTheta(coding.correct, DESIGN.coding),
-  };
-  sub.search.detail = search;
-  sub.coding.detail = coding;
+  const sections = form.sections || ["similarities", "vocabulary", "analogies", "matrix", "series", "weights", "rotation", "span", "search", "coding"];
+  const spanConds = form.span || ["forward", "backward", "sequence"];
+  const seconds = form.speedSec || SPEED_BASE_SEC;
+  const sub = {};
+  for (const key of MC_SUBTESTS) {
+    if (sections.includes(key) && form[key]) sub[key] = mcSubtest(form[key], answers[key] || []);
+  }
+  if (sections.includes("span")) {
+    for (const cond of spanConds) sub[cond] = spanTheta(span[cond] ?? 2, DESIGN.span[cond]);
+  }
+  if (sections.includes("search")) {
+    sub.search = speedTheta(search.correct - search.wrong, DESIGN.search, seconds);
+    sub.search.detail = search;
+  }
+  if (sections.includes("coding")) {
+    sub.coding = speedTheta(coding.correct, DESIGN.coding, seconds);
+    sub.coding.detail = coding;
+  }
 
-  const vci = combine([
-    { theta: sub.similarities.theta, se: sub.similarities.se, w: 1 },
-    { theta: sub.vocabulary.theta, se: sub.vocabulary.se, w: 1 },
-    { theta: sub.analogies.theta, se: sub.analogies.se, w: 1 },
-  ]);
-  const pri = combine([
-    { theta: sub.matrix.theta, se: sub.matrix.se, w: 1.2 },
-    { theta: sub.series.theta, se: sub.series.se, w: 1 },
-    { theta: sub.weights.theta, se: sub.weights.se, w: 1 },
-    { theta: sub.rotation.theta, se: sub.rotation.se, w: 1 },
-  ]);
-  const wmi = combine([
-    { theta: sub.forward.theta, se: sub.forward.se, w: 1 },
-    { theta: sub.backward.theta, se: sub.backward.se, w: 1 },
-    { theta: sub.sequence.theta, se: sub.sequence.se, w: 1 },
-  ]);
-  const psi = combine([
-    { theta: sub.search.theta, se: sub.search.se, w: 1 },
-    { theta: sub.coding.theta, se: sub.coding.se, w: 1 },
-  ]);
+  const part = (key, w = 1) => (sub[key] ? [{ theta: sub[key].theta, se: sub[key].se, w }] : []);
+  const vci = combine([...part("similarities"), ...part("vocabulary"), ...part("analogies")]);
+  const pri = combine([...part("matrix", 1.2), ...part("series"), ...part("weights"), ...part("rotation")]);
+  const wmi = combine([...part("forward"), ...part("backward"), ...part("sequence")]);
+  const psi = combine([...part("search"), ...part("coding")]);
 
   const fitItems = [];
   const fitResponses = [];
-  for (const key of ["similarities", "vocabulary", "analogies", "matrix", "series", "weights", "rotation"]) {
+  for (const key of MC_SUBTESTS) {
+    if (!sub[key]) continue;
     fitItems.push(...sub[key].items);
     fitResponses.push(...sub[key].responses);
   }
@@ -233,6 +228,7 @@ export function scoreSession(input) {
   };
 
   return {
+    mode: form.mode || "full",
     subtests: sub,
     indices: {
       vci: pack({ ...vci, se: reportedSe(vci.se, link.vci + fitExtra) }),

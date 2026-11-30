@@ -209,10 +209,14 @@ const TRACK_EVENTS = new Set([
   'iq_ai_run',
   'iq_ai_ok',
   'iq_ai_error',
+  'iq_mode',
+  'iq_search',
+  'iq_coding',
 ]);
 const TRACK_PROP_EVENTS = new Set([
   'resume_template', 'resume_lang', 'resume_onboard',
   'iq_start', 'iq_section', 'iq_resume', 'iq_abandon', 'iq_complete', 'iq_band',
+  'iq_mode', 'iq_search', 'iq_coding',
 ]);
 
 function sanitizePath(p) {

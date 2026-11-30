@@ -1,9 +1,9 @@
 import { scoreSession } from "./engine.js";
-import { buildForm } from "./bank.js";
+import { buildForm, MODES, modeOf } from "./bank.js";
 import { cellSvg, balanceSvg, polySvg, symbolSvg } from "./render.js";
 import { GENDERS, genderLabel, buildAiPayload, requestAiReport, renderMarkdown } from "./ai-report.js";
 
-const ORDER = [
+const SECTION_LIST = [
   { id: "similarities", kind: "mc", title: "类同", group: "言语理解", text: "选出两个词语最本质的共同点。若多个选项均有关联，请选择概括程度最高的一项。" },
   { id: "matrix", kind: "matrix", title: "矩阵推理", group: "知觉推理", text: "矩阵右下角缺少一格。规律可能沿行、沿列或同时在行列间起作用，请选出能完整补全矩阵的选项。" },
   { id: "span", kind: "span", title: "数字广度", group: "工作记忆", text: "数字将逐个呈现。顺背按原顺序输入，倒背按相反顺序输入，排序按从小到大输入。作答时请勿出声复述。" },
@@ -12,9 +12,16 @@ const ORDER = [
   { id: "search", kind: "search", title: "符号检索", group: "加工速度", text: "判断右侧五个符号中是否出现左侧任一目标符号。请在保证准确的前提下尽快作答。" },
   { id: "analogies", kind: "mc", title: "类比", group: "言语理解", text: "根据前两个词语之间的关系，选出与第三个词语构成相同关系的选项。" },
   { id: "weights", kind: "weights", title: "天平", group: "知觉推理", text: "上方天平均已平衡。请仅依据已给出的等量关系，选出能使最后一架天平平衡的组合。" },
-  { id: "coding", kind: "coding", title: "编码", group: "加工速度", text: "根据对照表，尽快选择当前数字对应的符号。错误不扣分，但会占用作答时间。" },
+  { id: "coding", kind: "coding", title: "编码", group: "加工速度", text: "根据对照表，尽快选择当前数字对应的符号。下方按钮的排列每题都会变化，请对照符号作答。错误不扣分，但会占用作答时间。" },
   { id: "rotation", kind: "rotation", title: "心理旋转", group: "知觉推理", text: "选出由左侧图形旋转后可得到的选项。镜像或形状发生改变的选项均不符合要求。" },
 ];
+const SECTIONS = Object.fromEntries(SECTION_LIST.map((spec) => [spec.id, spec]));
+
+const MODE_NOTE = {
+  full: "完整题量，四项指数各由 2–4 个分测验合成，精度最高。",
+  quick: "保留全部 10 个分测验，每个分测验按难度均匀抽取约一半题目；置信区间略宽。",
+  lite: "每项指数保留 1 个分测验：词汇、矩阵推理、倒背、符号检索；速度任务限时 60 秒并换算到 90 秒标准。置信区间较宽，适合快速了解大致水平。",
+};
 
 const LETTERS = ["A", "B", "C", "D"];
 const SHORT = new URLSearchParams(location.search).has("short");
@@ -49,7 +56,7 @@ const rotationPractice = {
     [[0, -20], [34, -8], [18, 36], [-28, 20], [-36, -16]],
   ],
   key: 0,
-  explain: "正确选项是原图顺时针转 90 度。左右翻转不算。",
+  explain: "正确选项是原图逆时针转 90 度。左右翻转不算。",
 };
 
 let timers = [];
@@ -61,6 +68,7 @@ let state = load() || fresh();
 function fresh() {
   return {
     short: SHORT,
+    mode: "full",
     age: null,
     gender: null,
     si: 0,
@@ -71,6 +79,7 @@ function fresh() {
     search: null,
     coding: null,
     startedAt: null,
+    finishedAt: null,
     completeTracked: false,
     aiReport: null,
   };
@@ -82,6 +91,7 @@ function load() {
     if (!raw) return null;
     const saved = JSON.parse(raw);
     if (!saved || saved.short !== SHORT) return null;
+    if (!MODES[saved.mode]) saved.mode = "full";
     return saved;
   } catch {
     return null;
@@ -115,12 +125,28 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+const formCache = new Map();
+
 function form() {
-  return buildForm(state.short);
+  const key = `${state.mode}|${state.short}`;
+  if (!formCache.has(key)) formCache.set(key, buildForm(state.mode, state.short));
+  return formCache.get(key);
+}
+
+function mode() {
+  return modeOf(state.mode);
+}
+
+function sections() {
+  return form().sections.map((id) => SECTIONS[id]);
+}
+
+function spanConds() {
+  return SPAN_COND.filter((cond) => form().span.includes(cond.id));
 }
 
 function current() {
-  return ORDER[state.si];
+  return sections()[state.si];
 }
 
 function itemsOf(id) {
@@ -145,13 +171,15 @@ function innerProgress() {
 function progressWidth() {
   if (state.phase === "intro") return 0;
   if (state.phase === "result") return 100;
-  return Math.round((state.si / ORDER.length + innerProgress() / ORDER.length) * 100);
+  const total = sections().length;
+  return Math.round((state.si / total + innerProgress() / total) * 100);
 }
 
 function progressRail() {
-  const done = state.phase === "result" ? ORDER.length : state.phase === "intro" ? -1 : state.si;
+  const list = sections();
+  const done = state.phase === "result" ? list.length : state.phase === "intro" ? -1 : state.si;
   const inner = state.phase === "intro" || state.phase === "result" ? 0 : innerProgress();
-  const segs = ORDER.map((spec, i) => {
+  const segs = list.map((spec, i) => {
     const fill = i < done ? 100 : i === done ? Math.round(inner * 100) : 0;
     const cls = i < done ? "seg done" : i === done ? "seg current" : "seg";
     return `<span class="${cls}" title="${esc(spec.group)} · ${esc(spec.title)}"><i style="width:${fill}%"></i></span>`;
@@ -162,10 +190,10 @@ function progressRail() {
 function shell(body) {
   const spec = current();
   const note = state.phase === "intro"
-    ? (state.short ? "缩短预览" : "约 45 分钟")
+    ? (state.short ? "缩短预览" : `${mode().label} · 约 ${mode().minutes} 分钟`)
     : state.phase === "result"
       ? "结果"
-      : `${spec.group} · ${state.si + 1} / ${ORDER.length}`;
+      : `${spec.group} · ${state.si + 1} / ${sections().length}`;
   app().innerHTML = `
     <header class="top">
       <a class="mark" href="/" title="返回 Jayz Zhang 首页"><span class="back">←</span><b>IQ 测试</b> · 韦氏量尺</a>
@@ -187,42 +215,77 @@ function draw() {
   if (state.phase === "result") return drawResult();
 }
 
-function planBlock() {
+const MC_IDS = ["similarities", "vocabulary", "analogies", "matrix", "series", "weights", "rotation"];
+
+function modeStats(id) {
+  const f = buildForm(id, state.short);
+  const items = MC_IDS.reduce((sum, key) => sum + (f[key] ? f[key].length : 0), 0);
+  return { form: f, items, sections: f.sections.length };
+}
+
+function planBlock(id) {
+  const stats = modeStats(id);
   const groups = [];
-  ORDER.forEach((spec) => {
+  stats.form.sections.forEach((sid) => {
+    const spec = SECTIONS[sid];
+    const title = sid === "span" && stats.form.span.length === 1 ? "数字广度（倒背）" : spec.title;
     const found = groups.find((g) => g.name === spec.group);
-    if (found) found.items.push(spec.title);
-    else groups.push({ name: spec.group, items: [spec.title] });
+    if (found) found.items.push(title);
+    else groups.push({ name: spec.group, items: [title] });
   });
   return `<div class="plan">
-    <p class="label">${ORDER.length} 节 · 四个指数</p>
+    <p class="label">${stats.sections} 节 · 四个指数 · 选择题 ${stats.items} 道</p>
     <ul>${groups.map((g) => `<li><b>${esc(g.name)}</b><span>${g.items.map(esc).join(" · ")}</span></li>`).join("")}</ul>
   </div>`;
 }
 
+function modeDetail(id) {
+  const m = modeOf(id);
+  return `<div class="facts">
+        <div class="fact"><b>${state.short ? "约 3 分钟" : `约 ${m.minutes} 分钟`}</b><span>建议一次完成；进度自动保存在当前浏览器</span></div>
+        <div class="fact"><b>全量表 + 非言语</b><span>全量表包含中文言语任务；非言语估计便于跨语言比较</span></div>
+        <div class="fact"><b>16 岁以上</b><span>以成人为参照；推理任务不限时，加工速度任务限时 ${m.speedSec} 秒</span></div>
+      </div>
+      <p class="fine mode-note">${esc(m.label)}：${esc(MODE_NOTE[m.id])}</p>
+      ${planBlock(id)}`;
+}
+
+function modePicker(picked) {
+  return `<fieldset class="modes" role="radiogroup" aria-label="作答时长">
+    <legend class="label">选择作答时长</legend>
+    ${Object.values(MODES).map((m) => {
+      const stats = modeStats(m.id);
+      return `<label class="mode-card"><input type="radio" name="mode" value="${m.id}"${picked === m.id ? " checked" : ""}><span><b>${esc(m.label)}</b><em>约 ${m.minutes} 分钟</em><small>${stats.sections} 节 · 选择题 ${stats.items} 道</small></span></label>`;
+    }).join("")}
+  </fieldset>`;
+}
+
 function drawIntro() {
   const resume = state.phase === "intro" && state.startedAt && state.si > 0;
+  let picked = state.mode || "full";
   shell(`
     <section class="card">
       <h1>IQ 测试</h1>
       <p class="lede">综合认知能力测评，覆盖言语理解、知觉推理、工作记忆与加工速度四项指数。结果以离差智商量尺报告：均值 100，标准差 15，可与韦氏分数在同一量尺上对照。</p>
-      <div class="facts">
-        <div class="fact"><b>${state.short ? "约 3 分钟" : "约 45 分钟"}</b><span>建议一次完成；进度自动保存在当前浏览器</span></div>
-        <div class="fact"><b>全量表 + 非言语</b><span>全量表包含中文言语任务；非言语估计便于跨语言比较</span></div>
-        <div class="fact"><b>16 岁以上</b><span>以成人为参照；推理任务不限时，加工速度任务限时</span></div>
-      </div>
-      ${planBlock()}
+      ${modePicker(picked)}
+      <div id="mode-detail">${modeDetail(picked)}</div>
       <p class="fine">本测评采用项目反应理论计分。结果可与韦氏分数对照，但并非依据 WAIS 手册换算的临床分数，不适用于诊断、入学或招聘决策。请在安静环境中独立完成，不借助搜索、计算器或纸笔。</p>
       <div class="row start-row">
         <label class="age-field"><span>年龄</span><input class="age" id="age" type="number" min="10" max="90" inputmode="numeric" value="${state.age ?? ""}"></label>
         <div class="gender-field" role="radiogroup" aria-label="性别"><span>性别</span><div class="pills">${GENDERS.map(([id, label]) => `<label class="pill"><input type="radio" name="gender" value="${id}"${state.gender === id ? " checked" : ""}><span>${label}</span></label>`).join("")}</div></div>
         <button class="btn btn-lg" id="start">开始测验</button>
-        ${resume ? `<button class="btn secondary" id="resume">继续上次</button>` : ""}
+        ${resume ? `<button class="btn secondary" id="resume">继续上次（${esc(mode().label)}）</button>` : ""}
       </div>
       <p class="fine" id="age-msg"></p>
       <p class="fine">年龄与性别仅用于结果背景说明和匿名汇总统计，不参与计分。</p>
       ${state.short ? `<p class="note">缩短预览仅用于检查流程，分数不具解释意义。</p>` : ""}
     </section>`);
+  app().querySelectorAll('input[name="mode"]').forEach((input) => {
+    input.onchange = () => {
+      picked = input.value;
+      document.getElementById("mode-detail").innerHTML = modeDetail(picked);
+    };
+  });
   const pickedGender = () => {
     const el = app().querySelector('input[name="gender"]:checked');
     return el ? el.value : null;
@@ -240,13 +303,15 @@ function drawIntro() {
       return;
     }
     state = fresh();
+    state.mode = MODES[picked] ? picked : "full";
     state.age = age;
     state.gender = gender;
     state.startedAt = Date.now();
     state.phase = "instruct";
     save();
     track("iq_start", gender);
-    track("iq_section", ORDER[0].id);
+    track("iq_mode", state.mode);
+    track("iq_section", sections()[0].id);
     draw();
   };
   const resumeBtn = document.getElementById("resume");
@@ -266,9 +331,9 @@ function drawInstruct() {
   const spec = current();
   shell(`
     <section class="card">
-      <p class="label">${esc(spec.group)} · 第 ${state.si + 1} / ${ORDER.length} 节</p>
-      <h2>${esc(spec.title)}</h2>
-      <p class="lede">${esc(spec.text)}</p>
+      <p class="label">${esc(spec.group)} · 第 ${state.si + 1} / ${sections().length} 节</p>
+      <h2>${esc(sectionTitle(spec))}</h2>
+      <p class="lede">${esc(sectionText(spec))}</p>
       <p class="hint">先看一道不计分的练习，再进入正式题目。${spec.kind === "search" || spec.kind === "coding" ? `正式部分限时 ${Math.round(speedMs() / 1000)} 秒。` : spec.kind === "span" ? "数字只出现一次，看完再输入。" : "这一节不限时。"}</p>
       <div class="row"><button class="btn btn-lg" id="next">看一道练习</button><button class="btn secondary" id="abandon">放弃并重来</button></div>
     </section>`);
@@ -285,6 +350,19 @@ function drawInstruct() {
     state = fresh();
     draw();
   };
+}
+
+function backwardOnly() {
+  return spanConds().length === 1 && spanConds()[0].id === "backward";
+}
+
+function sectionTitle(spec) {
+  return spec.id === "span" && backwardOnly() ? "数字广度（倒背）" : spec.title;
+}
+
+function sectionText(spec) {
+  if (spec.id === "span" && backwardOnly()) return "数字将逐个呈现。请按与呈现相反的顺序输入。作答时请勿出声复述。";
+  return spec.text;
 }
 
 function practiceItem() {
@@ -332,7 +410,7 @@ function startReal() {
 }
 
 function speedMs() {
-  return state.short ? 25000 : 90000;
+  return state.short ? 25000 : form().speedSec * 1000;
 }
 
 function clockBar(left) {
@@ -413,8 +491,9 @@ function advanceSubtest() {
   clearTimers();
   state.si += 1;
   state.ii = 0;
-  if (state.si >= ORDER.length) {
+  if (state.si >= sections().length) {
     state.phase = "result";
+    state.finishedAt = state.finishedAt || Date.now();
     save();
     draw();
     return;
@@ -446,27 +525,34 @@ function expectedSpan(cond, digits) {
 }
 
 function sampleDigits(len, condId) {
+  if (condId === "sequence") {
+    const sorted = (arr) => arr.slice().sort((a, b) => a - b).join("");
+    for (;;) {
+      const seq = [];
+      while (seq.length < len) {
+        const d = 1 + Math.floor(Math.random() * 9);
+        if (seq.filter((x) => x === d).length < 2 && seq[seq.length - 1] !== d) seq.push(d);
+      }
+      if (seq.join("") !== sorted(seq)) return seq;
+    }
+  }
   const bag = [1, 2, 3, 4, 5, 6, 7, 8, 9];
   for (let i = bag.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [bag[i], bag[j]] = [bag[j], bag[i]];
   }
-  const seq = bag.slice(0, len);
-  if (condId === "sequence") {
-    const sorted = seq.slice().sort((a, b) => a - b).join("");
-    if (seq.join("") === sorted) [seq[0], seq[1]] = [seq[1], seq[0]];
-  }
-  return seq;
+  return bag.slice(0, len);
 }
 
 function drawSpanPractice() {
+  const reverse = backwardOnly();
   shell(`
     <section class="card">
-      <p class="label">练习 · 顺背两位</p>
-      <h2>数字广度</h2>
+      <p class="label">练习 · ${reverse ? "倒背" : "顺背"}两位</p>
+      <h2>${esc(sectionTitle(current()))}</h2>
       <div class="digits" id="digit-stage"></div>
       <div id="span-input" hidden>
-        <p class="muted">按看到的顺序输入</p>
+        <p class="muted">${reverse ? "按相反顺序输入" : "按看到的顺序输入"}</p>
         <input class="digit-input" id="digits" inputmode="numeric" autocomplete="off" maxlength="2">
         <div class="row" style="margin-top:12px"><button class="btn" id="span-ok">确认</button></div>
       </div>
@@ -478,8 +564,9 @@ function drawSpanPractice() {
   }), 400);
   document.getElementById("span-ok").onclick = () => {
     const got = document.getElementById("digits").value.replace(/\D/g, "");
-    const ok = got === "47";
-    document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "回答正确。" : "正确顺序为 4、7。"}倒背与排序规则将在对应题组开始前说明。<div class="row" style="margin-top:10px"><button class="btn" id="go">开始正式题目</button></div></div>`;
+    const ok = got === (reverse ? "74" : "47");
+    const after = reverse ? "正式题目从 3 位开始，每个长度 2 试。" : "倒背与排序规则将在对应题组开始前说明。";
+    document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "回答正确。" : reverse ? "依次看到 4、7，倒序应输入 7、4。" : "正确顺序为 4、7。"}${after}<div class="row" style="margin-top:10px"><button class="btn" id="go">开始正式题目</button></div></div>`;
     document.getElementById("go").onclick = () => {
       spanRun = { ci: 0, len: state.short ? 3 : 3, trial: 0, passed: false };
       startReal();
@@ -488,7 +575,7 @@ function drawSpanPractice() {
 }
 
 function drawSpanShell() {
-  const cond = SPAN_COND[spanRun ? spanRun.ci : 0];
+  const cond = spanConds()[spanRun ? spanRun.ci : 0];
   shell(`
     <section class="card">
       <p class="label">数字广度 · ${esc(cond.title)}</p>
@@ -536,7 +623,7 @@ function playDigits(digits, done) {
 
 function runSpanTrial() {
   clearTimers();
-  const cond = SPAN_COND[spanRun.ci];
+  const cond = spanConds()[spanRun.ci];
   drawSpanShell();
   const digits = sampleDigits(spanRun.len, cond.id);
   spanRun.digits = digits;
@@ -571,9 +658,9 @@ function openSpanInput(cond, digits) {
 
 function finishSpanTrial(ok) {
   if (state.short) {
-    state.span[SPAN_COND[spanRun.ci].id] = ok ? 3 : 2;
+    state.span[spanConds()[spanRun.ci].id] = ok ? 3 : 2;
     spanRun.ci += 1;
-    if (spanRun.ci >= SPAN_COND.length) {
+    if (spanRun.ci >= spanConds().length) {
       spanRun = null;
       state.spanRun = null;
       advanceSubtest();
@@ -588,6 +675,7 @@ function finishSpanTrial(ok) {
   spanRun.trial += 1;
   if (spanRun.trial < 2) {
     lock = false;
+    persistSpan();
     runSpanTrial();
     return;
   }
@@ -596,15 +684,16 @@ function finishSpanTrial(ok) {
     spanRun.trial = 0;
     spanRun.passed = false;
     lock = false;
+    persistSpan();
     runSpanTrial();
     return;
   }
-  state.span[SPAN_COND[spanRun.ci].id] = spanRun.passed ? spanRun.len : Math.max(2, spanRun.len - 1);
+  state.span[spanConds()[spanRun.ci].id] = spanRun.passed ? spanRun.len : Math.max(2, spanRun.len - 1);
   spanRun.ci += 1;
   spanRun.len = 3;
   spanRun.trial = 0;
   spanRun.passed = false;
-  if (spanRun.ci >= SPAN_COND.length) {
+  if (spanRun.ci >= spanConds().length) {
     spanRun = null;
     state.spanRun = null;
     advanceSubtest();
@@ -625,8 +714,7 @@ function drawSearchPractice() {
       <div id="feedback"></div>
     </section>`);
   bindSearch(trial, (ok) => {
-    document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "回答正确：右侧出现了目标圆形。" : "右侧第三个为圆形，与目标相同，应选择「有」。"}<div class="row" style="margin-top:10px"><button class="btn" id="go">开始 90 秒</button></div></div>`;
-    if (state.short) document.getElementById("go").textContent = "开始 25 秒";
+    document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "回答正确：右侧出现了目标圆形。" : "右侧第三个为圆形，与目标相同，应选择「有」。"}<div class="row" style="margin-top:10px"><button class="btn" id="go">开始 ${Math.round(speedMs() / 1000)} 秒</button></div></div>`;
     document.getElementById("go").onclick = () => startReal();
   });
 }
@@ -665,7 +753,7 @@ function drawSearchShell() {
       <div class="card-head"><p class="label">符号检索</p><div class="timer" id="clock">${Math.ceil(left / 1000)}s</div></div>
       ${clockBar(left)}
       <div id="trial"></div>
-      <p class="fine">对 ${state.search.correct} · 错 ${state.search.wrong}</p>
+      <p class="fine" id="search-count">对 ${state.search.correct} · 错 ${state.search.wrong}</p>
     </section>`);
 }
 
@@ -689,31 +777,49 @@ function nextSearch() {
   if (!host) return;
   host.innerHTML = searchHtml(trial);
   bindSearch(trial, (ok) => {
+    if (Date.now() >= state.search.deadline) return;
     if (ok) state.search.correct += 1;
     else state.search.wrong += 1;
     save();
-    const fine = app().querySelector(".fine");
-    if (fine) fine.textContent = `对 ${state.search.correct} · 错 ${state.search.wrong}`;
+    const count = document.getElementById("search-count");
+    if (count) count.textContent = `对 ${state.search.correct} · 错 ${state.search.wrong}`;
     nextSearch();
   });
 }
 
 const CODE_SYMBOL = [0, 3, 2, 7, 5, 4];
 
+function shuffledCodes(prev) {
+  for (;;) {
+    const order = [1, 2, 3, 4, 5, 6];
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    if (!prev || order.join("") !== prev.join("")) return order;
+  }
+}
+
+function codePad(order) {
+  return order.map((code) => `<button class="code-btn" data-code="${code}" aria-label="符号">${symbolSvg(CODE_SYMBOL[code - 1])}</button>`).join("");
+}
+
 function drawCodingPractice() {
+  const order = shuffledCodes();
   shell(`
     <section class="card">
       <p class="label">练习</p>
       <h2>编码</h2>
       ${codingKey()}
       <p class="prompt-digit" id="code-digit">2</p>
-      <div class="key-row" id="code-pad">${CODE_SYMBOL.map((id, i) => `<button class="code-btn" data-code="${i + 1}">${symbolSvg(id)}</button>`).join("")}</div>
+      <div class="key-row" id="code-pad">${codePad(order)}</div>
+      <p class="hint">下方按钮的排列每题都会变化，请根据对照表中的符号作答。</p>
       <div id="feedback"></div>
     </section>`);
   app().querySelectorAll("[data-code]").forEach((btn) => {
     btn.onclick = () => {
       const ok = Number(btn.dataset.code) === 2;
-      document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "回答正确。" : "数字 2 对应第二个符号。"}<div class="row" style="margin-top:10px"><button class="btn" id="go">${state.short ? "开始 25 秒" : "开始 90 秒"}</button></div></div>`;
+      document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "回答正确。" : "数字 2 对应对照表中 2 上方的符号，请在下方按钮中找到相同的符号。"}<div class="row" style="margin-top:10px"><button class="btn" id="go">开始 ${Math.round(speedMs() / 1000)} 秒</button></div></div>`;
       document.getElementById("go").onclick = () => startReal();
     };
   });
@@ -731,16 +837,35 @@ function drawCodingShell() {
       ${clockBar(left)}
       ${codingKey()}
       <p class="prompt-digit" id="code-digit">1</p>
-      <div class="key-row" id="code-pad">${CODE_SYMBOL.map((id, i) => `<button class="code-btn" data-code="${i + 1}">${symbolSvg(id)}</button>`).join("")}</div>
-      <p class="fine">完成 ${state.coding.correct}</p>
+      <div class="key-row" id="code-pad"></div>
+      <p class="fine" id="code-count">完成 ${state.coding.correct}</p>
     </section>`);
 }
 
 function beginCoding() {
   let digit = 1 + Math.floor(Math.random() * 6);
+  let order = null;
   const show = () => {
     const el = document.getElementById("code-digit");
     if (el) el.textContent = String(digit);
+    const pad = document.getElementById("code-pad");
+    if (!pad) return;
+    order = shuffledCodes(order);
+    pad.innerHTML = codePad(order);
+    pad.querySelectorAll("[data-code]").forEach((btn) => {
+      btn.onclick = () => answer(Number(btn.dataset.code));
+    });
+  };
+  const answer = (code) => {
+    if (Date.now() >= state.coding.deadline) return;
+    if (code === digit) state.coding.correct += 1;
+    else state.coding.wrong += 1;
+    const prev = digit;
+    while (digit === prev) digit = 1 + Math.floor(Math.random() * 6);
+    show();
+    const count = document.getElementById("code-count");
+    if (count) count.textContent = `完成 ${state.coding.correct}`;
+    save();
   };
   show();
   speedTick = setInterval(() => {
@@ -751,25 +876,13 @@ function beginCoding() {
       advanceSubtest();
     }
   }, 200);
-  app().querySelectorAll("[data-code]").forEach((btn) => {
-    btn.onclick = () => {
-      if (Date.now() >= state.coding.deadline) return;
-      if (Number(btn.dataset.code) === digit) state.coding.correct += 1;
-      else state.coding.wrong += 1;
-      digit = 1 + Math.floor(Math.random() * 6);
-      show();
-      const fine = app().querySelector(".fine");
-      if (fine) fine.textContent = `完成 ${state.coding.correct}`;
-      save();
-    };
-  });
 }
 
 function drawResult() {
   const report = scoreSession({
     form: form(),
     answers: state.answers,
-    span: { forward: state.span.forward ?? 2, backward: state.span.backward ?? 2, sequence: state.span.sequence ?? 2 },
+    span: state.span,
     search: state.search || { correct: 0, wrong: 0 },
     coding: state.coding || { correct: 0, wrong: 0 },
   });
@@ -780,8 +893,10 @@ function drawResult() {
   if (!state.completeTracked) {
     state.completeTracked = true;
     save();
-    track("iq_complete", state.gender || "na");
-    track("iq_band", f.band);
+    track("iq_complete", `${state.mode}-${state.gender || "na"}`);
+    track("iq_band", `${state.mode}-${f.band}`);
+    if (state.search) track("iq_search", `${state.mode}-${state.search.correct - state.search.wrong}`);
+    if (state.coding) track("iq_coding", `${state.mode}-${state.coding.correct}`);
   }
   const rows = [
     ["类同", report.subtests.similarities],
@@ -796,10 +911,13 @@ function drawResult() {
     ["排序", report.subtests.sequence],
     ["符号检索", report.subtests.search],
     ["编码", report.subtests.coding],
-  ];
+  ].filter(([, sub]) => sub);
+  const m = mode();
   shell(`
     <section class="card">
       ${state.short ? `<p class="note">当前为缩短预览，以下分数仅用于验证计分流程，不具解释意义。</p>` : ""}
+      <p class="label mode-tag">${esc(m.label)} · 约 ${m.minutes} 分钟</p>
+      ${m.id !== "full" ? `<p class="note mode-warn">${m.id === "quick" ? "本次为快速版，题量约为标准版的一半，置信区间相应加宽。" : "本次为精简版，每项指数仅由 1 个分测验估计，置信区间明显更宽，宜作为大致参考；需要更稳定的结果，建议完成标准版。"}</p>` : ""}
       <div class="hero">
         <div>
           <p class="label">全量表 IQ</p>
@@ -837,6 +955,7 @@ function drawResult() {
         <p>选择题采用三参数逻辑斯蒂模型（3PL）计分，四选一猜测参数为 0.25；能力参数以 EAP 估计，先验为标准正态分布。</p>
         <p>图形题难度依据规则复杂度标定：单一规则最易，数量相加与异或居中，三层规则最难；每个干扰项只违反一条规则。该方法参照矩阵推理研究中以规则复杂度预测题目难度的范式。</p>
         <p>言语题难度按概念抽象程度排序。数字广度参照成人广度的公开范围；符号检索与编码以任务设计的预期速度为中心点。由于尚未建立大样本常模，相关区间相应加宽。</p>
+        <p>快速版与精简版从同一题库按难度由易到难均匀抽题，题目参数与量尺和标准版一致，可直接比较；题量减少带来的测量误差已计入置信区间。精简版的速度任务限时 60 秒，成绩按 90 秒标准折算。</p>
         <p>全量表权重为言语理解 0.30、知觉推理 0.32、工作记忆 0.22、加工速度 0.16，依据各指数与一般智力因素的相关程度配置；非言语估计去除言语理解后重新归一。作答信度 ${report.responseReliability.toFixed(2)} 反映本次作答的一致性；由于题目难度尚未经大样本校准，报告的置信区间相应更宽。${report.fit.flagged ? "本次作答一致性偏低，区间已额外加宽。" : ""}</p>
         <p>使用范围：结果可与韦氏分数在同一量尺上对照，但并非依据 WAIS 手册换算的临床分数，不适用于诊断、入学或招聘决策。</p>
       </details>
@@ -855,7 +974,7 @@ function drawResult() {
     window.print();
   };
   document.getElementById("copy").onclick = async () => {
-    const text = `IQ 测试（韦氏量尺，均值 100，标准差 15）\n全量表 IQ ${f.score}（${f.band}，百分位 ${f.percentile}，95% ${f.lo}–${f.hi}，作答信度 ${report.responseReliability.toFixed(2)}）\n非言语 IQ ${n.score}（${n.lo}–${n.hi}）\n言语理解 ${report.indices.vci.score}　知觉推理 ${report.indices.pri.score}\n工作记忆 ${report.indices.wmi.score}　加工速度 ${report.indices.psi.score}\n注：可与韦氏量尺对照，非 WAIS 临床分数。`;
+    const text = `IQ 测试 · ${m.label}（韦氏量尺，均值 100，标准差 15）\n全量表 IQ ${f.score}（${f.band}，百分位 ${f.percentile}，95% ${f.lo}–${f.hi}，作答信度 ${report.responseReliability.toFixed(2)}）\n非言语 IQ ${n.score}（${n.lo}–${n.hi}）\n言语理解 ${report.indices.vci.score}　知觉推理 ${report.indices.pri.score}\n工作记忆 ${report.indices.wmi.score}　加工速度 ${report.indices.psi.score}\n注：可与韦氏量尺对照，非 WAIS 临床分数。`;
     try { await navigator.clipboard.writeText(text); } catch { /* ignore */ }
     track("iq_copy");
     document.getElementById("copy").textContent = "已复制";
@@ -895,9 +1014,9 @@ function bindAi(report) {
     msg.textContent = "通常需要 15–40 秒，请保持页面打开。";
     body.classList.add("loading");
     track("iq_ai_run");
-    const minutes = state.startedAt ? Math.max(1, Math.round((Date.now() - state.startedAt) / 60000)) : null;
+    const minutes = state.startedAt ? Math.max(1, Math.round(((state.finishedAt || Date.now()) - state.startedAt) / 60000)) : null;
     try {
-      const text = await requestAiReport(buildAiPayload(report, { age: state.age, gender: state.gender, minutes }));
+      const text = await requestAiReport(buildAiPayload(report, { age: state.age, gender: state.gender, minutes, mode: mode() }));
       state.aiReport = text;
       save();
       body.innerHTML = renderMarkdown(text);
@@ -918,13 +1037,13 @@ function bindAi(report) {
 function reportStamp() {
   const now = new Date();
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const mins = state.startedAt ? Math.max(1, Math.round((Date.now() - state.startedAt) / 60000)) : null;
+  const mins = state.startedAt ? Math.max(1, Math.round(((state.finishedAt || Date.now()) - state.startedAt) / 60000)) : null;
   return mins ? `生成于 ${date} · 用时约 ${mins} 分钟` : `生成于 ${date}`;
 }
 
 function rawCell(name, sub) {
-  if (name === "符号检索") return `净 ${sub.raw}（对 ${sub.detail.correct} / 错 ${sub.detail.wrong}）`;
-  if (name === "编码") return `${sub.detail.correct} 个`;
+  if (name === "符号检索") return `净 ${sub.raw}（对 ${sub.detail.correct} / 错 ${sub.detail.wrong}${sub.seconds !== 90 ? ` · ${sub.seconds} 秒` : ""}）`;
+  if (name === "编码") return `${sub.detail.correct} 个${sub.seconds !== 90 ? `（${sub.seconds} 秒）` : ""}`;
   if (["顺背", "倒背", "排序"].includes(name)) return String(sub.raw);
   return `${sub.raw} / ${sub.n}`;
 }

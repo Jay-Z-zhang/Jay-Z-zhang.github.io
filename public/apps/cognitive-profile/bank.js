@@ -527,8 +527,59 @@ function take(list, short, n) {
   return short ? list.slice(0, n) : list;
 }
 
-export function buildForm(short = false) {
-  return {
+const MC_KEYS = ["similarities", "vocabulary", "analogies", "matrix", "series", "weights", "rotation"];
+
+export const MODES = {
+  full: {
+    id: "full",
+    label: "标准版",
+    minutes: 45,
+    sections: ["similarities", "matrix", "span", "vocabulary", "series", "search", "analogies", "weights", "coding", "rotation"],
+    span: ["forward", "backward", "sequence"],
+    share: 1,
+    speedSec: 90,
+  },
+  quick: {
+    id: "quick",
+    label: "快速版",
+    minutes: 20,
+    sections: ["similarities", "matrix", "span", "vocabulary", "series", "search", "analogies", "weights", "coding", "rotation"],
+    span: ["forward", "backward", "sequence"],
+    share: 0.5,
+    speedSec: 90,
+  },
+  lite: {
+    id: "lite",
+    label: "精简版",
+    minutes: 10,
+    sections: ["vocabulary", "matrix", "span", "search"],
+    span: ["backward"],
+    share: 0.5,
+    speedSec: 60,
+  },
+};
+
+export function modeOf(id) {
+  return MODES[id] || MODES.full;
+}
+
+/** Evenly spaced picks over the difficulty order, always keeping the easiest and hardest item. */
+export function spreadByDifficulty(items, share) {
+  const sorted = items.slice().sort((p, q) => p.b - q.b);
+  if (share >= 1) return items;
+  const k = Math.max(2, Math.ceil(sorted.length * share));
+  const picks = new Set();
+  for (let i = 0; i < k; i++) picks.add(Math.round((i * (sorted.length - 1)) / (k - 1)));
+  return [...picks].sort((p, q) => p - q).map((i) => sorted[i]);
+}
+
+export function buildForm(modeId = "full", short = false) {
+  if (typeof modeId === "boolean") {
+    short = modeId;
+    modeId = "full";
+  }
+  const mode = modeOf(modeId);
+  const full = {
     similarities: spreadKeys(take(SIMILARITIES, short, 2), 810),
     vocabulary: spreadKeys(take(VOCABULARY, short, 2), 820),
     analogies: spreadKeys(take(ANALOGIES, short, 2), 830),
@@ -536,24 +587,35 @@ export function buildForm(short = false) {
     series: buildSeries(short),
     weights: buildWeights(short),
     rotation: buildRotation(short),
+  };
+  const form = {
+    mode: mode.id,
+    sections: mode.sections.slice(),
+    span: mode.span.slice(),
+    speedSec: mode.speedSec,
     practice: { ...PRACTICE, matrix: practiceMatrix() },
   };
+  for (const key of MC_KEYS) {
+    if (!mode.sections.includes(key)) continue;
+    form[key] = short ? full[key] : spreadByDifficulty(full[key], mode.share);
+  }
+  return form;
 }
 
 export function validateForm(form) {
   const errors = [];
-  for (const item of form.matrix) {
+  for (const item of form.matrix || []) {
     if (item.key < 0 || item.key > 3) errors.push(`${item.id} bad key`);
     const sigs = new Set(item.options.map(appearanceSig));
     if (sigs.size !== 4) errors.push(`${item.id} options ${sigs.size}`);
     if (item.cells.length !== 8) errors.push(`${item.id} cells`);
   }
-  for (const item of form.series) {
+  for (const item of form.series || []) {
     if (item.key < 0) errors.push(`${item.id} bad key`);
     const sigs = new Set(item.options.map(appearanceSig));
     if (sigs.size !== 4) errors.push(`${item.id} options`);
   }
-  for (const item of form.weights) {
+  for (const item of form.weights || []) {
     for (const eq of item.eqs) {
       if (groupSum(eq.l) !== groupSum(eq.r)) errors.push(`${item.id} equation unbalanced`);
     }
@@ -562,14 +624,14 @@ export function validateForm(form) {
     const hits = sums.filter((s) => s === want).length;
     if (hits !== 1 || sums[item.key] !== want) errors.push(`${item.id} key ${item.key} sums ${sums}`);
   }
-  for (const item of form.rotation) {
+  for (const item of form.rotation || []) {
     const kinds = item.options.map((pts) => rotationClass(item.target, pts));
     if (kinds[item.key] !== "rotation") errors.push(`${item.id} key is ${kinds[item.key]}`);
     kinds.forEach((kind, i) => {
       if (i !== item.key && kind === "rotation") errors.push(`${item.id} distractor ${i} is also a rotation`);
     });
   }
-  for (const item of form.matrix) {
+  for (const item of form.matrix || []) {
     const answer = item.options[item.key];
     const cells = item.cells;
     if (item.family === "add" || item.family === "add-shape") {
@@ -590,9 +652,9 @@ export function validateForm(form) {
     }
   }
   for (const [name, items] of [
-    ["similarities", form.similarities],
-    ["vocabulary", form.vocabulary],
-    ["analogies", form.analogies],
+    ["similarities", form.similarities || []],
+    ["vocabulary", form.vocabulary || []],
+    ["analogies", form.analogies || []],
   ]) {
     items.forEach((item) => {
       if (item.key < 0 || item.key > 3 || item.options.length !== 4) errors.push(`${name} ${item.id}`);

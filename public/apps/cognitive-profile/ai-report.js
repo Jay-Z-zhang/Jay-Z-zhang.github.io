@@ -35,11 +35,17 @@ const SUBTESTS = [
 ];
 
 function rawText(id, sub) {
-  if (id === "search") return `净分 ${sub.raw}（对 ${sub.detail.correct}，错 ${sub.detail.wrong}）`;
-  if (id === "coding") return `完成 ${sub.detail.correct} 个`;
+  if (id === "search") return `${sub.seconds} 秒内净分 ${sub.raw}（对 ${sub.detail.correct}，错 ${sub.detail.wrong}）`;
+  if (id === "coding") return `${sub.seconds} 秒内完成 ${sub.detail.correct} 个`;
   if (id === "forward" || id === "backward" || id === "sequence") return `广度 ${sub.raw}`;
   return `答对 ${sub.raw} / ${sub.n}`;
 }
+
+const MODE_DESC = {
+  full: "完整题量",
+  quick: "10 个分测验各约一半题量，置信区间略宽",
+  lite: "每项指数仅 1 个分测验，速度任务 60 秒并按 90 秒折算，置信区间较宽",
+};
 
 const SYSTEM_PROMPT = `你是一名资深心理测量与认知能力评估顾问。请根据用户提供的一次在线 IQ 测试的汇总结果，撰写一份专业、客观、易读的中文分析报告。
 
@@ -51,12 +57,14 @@ const SYSTEM_PROMPT = `你是一名资深心理测量与认知能力评估顾问
 5. 年龄与性别仅作为背景信息，不得据此推断能力，也不要做群体比较。
 6. 结论措辞须与置信区间一致，说明点估计存在测量误差。
 7. 「解读说明」须写明：结果可与韦氏量尺对照，但并非依据 WAIS 手册换算的临床分数，不适用于诊断、入学或招聘决策。不要用「WAIS FSIQ」「瑞文 IQ」等名称指代本结果。
-8. 全文 600–900 字，语气专业、克制、积极，避免夸张或营销式表达。`;
+8. 若测验版本为快速版或精简版，须在「作答质量与可信度」中说明题量较少、精度低于标准版，并在「发展建议」中提示可完成标准版获得更稳定的结果；只解读实际施测的分测验。
+9. 全文 600–900 字，语气专业、克制、积极，避免夸张或营销式表达。`;
 
 export function buildAiPayload(report, meta) {
   const f = report.fsiq;
   const n = report.nonverbal;
   const lines = [
+    meta.mode ? `测验版本：${meta.mode.label}（约 ${meta.mode.minutes} 分钟${MODE_DESC[meta.mode.id] ? `，${MODE_DESC[meta.mode.id]}` : ""}）` : "",
     `受测者：${meta.age} 岁，性别：${genderLabel(meta.gender)}`,
     meta.minutes ? `用时：约 ${meta.minutes} 分钟` : "",
     `全量表 IQ：${f.score}（${f.band}，百分位 ${f.percentile}，95% 区间 ${f.lo}–${f.hi}）`,
@@ -71,7 +79,7 @@ export function buildAiPayload(report, meta) {
     }),
     "",
     "分测验标准分（均值 10，标准差 3，范围 1–19）：",
-    ...SUBTESTS.map(([id, name, group]) => {
+    ...SUBTESTS.filter(([id]) => report.subtests[id]).map(([id, name, group]) => {
       const sub = report.subtests[id];
       return `- ${name}（${group}）：标准分 ${sub.ss}，${rawText(id, sub)}`;
     }),
