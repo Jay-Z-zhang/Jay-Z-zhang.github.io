@@ -1,18 +1,19 @@
 import { scoreSession } from "./engine.js";
 import { buildForm } from "./bank.js";
 import { cellSvg, balanceSvg, polySvg, symbolSvg } from "./render.js";
+import { GENDERS, genderLabel, buildAiPayload, requestAiReport, renderMarkdown } from "./ai-report.js";
 
 const ORDER = [
-  { id: "similarities", kind: "mc", title: "类同", group: "言语理解", text: "选出两者最准确的共同点。有的选项也沾边，选更概括的那一个。" },
-  { id: "matrix", kind: "matrix", title: "矩阵推理", group: "知觉推理", text: "右下角缺一块。规律可能沿行、沿列，或行列同时起作用。选出补上的那一块。" },
-  { id: "span", kind: "span", title: "数字广度", group: "工作记忆", text: "数字会一个一个出现。顺背按原顺序，倒背按相反顺序，排序按从小到大。不要出声读。" },
-  { id: "vocabulary", kind: "mc", title: "词汇", group: "言语理解", text: "选出最接近的解释。" },
-  { id: "series", kind: "series", title: "图形序列", group: "知觉推理", text: "图形按一条规则变化。选出接下来的一幅。" },
-  { id: "search", kind: "search", title: "符号检索", group: "加工速度", text: "左边是目标。右边五个里只要出现任意一个目标，就选「有」。又快又准。" },
-  { id: "analogies", kind: "mc", title: "类比", group: "言语理解", text: "A 之于 B，相当于 C 之于哪一个。" },
-  { id: "weights", kind: "weights", title: "天平", group: "知觉推理", text: "上面的天平已经平衡。选出放上后能让最后一架天平平衡的那一组。只根据给出的关系推断。" },
-  { id: "coding", kind: "coding", title: "编码", group: "加工速度", text: "看到数字，尽快点对应的符号。点错不记分，只是花掉时间。" },
-  { id: "rotation", kind: "rotation", title: "心理旋转", group: "知觉推理", text: "选出把左边图形旋转后能得到的那一个。镜像、缺一角都不算。" },
+  { id: "similarities", kind: "mc", title: "类同", group: "言语理解", text: "选出两个词语最本质的共同点。若多个选项均有关联，请选择概括程度最高的一项。" },
+  { id: "matrix", kind: "matrix", title: "矩阵推理", group: "知觉推理", text: "矩阵右下角缺少一格。规律可能沿行、沿列或同时在行列间起作用，请选出能完整补全矩阵的选项。" },
+  { id: "span", kind: "span", title: "数字广度", group: "工作记忆", text: "数字将逐个呈现。顺背按原顺序输入，倒背按相反顺序输入，排序按从小到大输入。作答时请勿出声复述。" },
+  { id: "vocabulary", kind: "mc", title: "词汇", group: "言语理解", text: "选出与目标词语含义最接近的解释。" },
+  { id: "series", kind: "series", title: "图形序列", group: "知觉推理", text: "图形按照特定规则依次变化，请选出序列中的下一项。" },
+  { id: "search", kind: "search", title: "符号检索", group: "加工速度", text: "判断右侧五个符号中是否出现左侧任一目标符号。请在保证准确的前提下尽快作答。" },
+  { id: "analogies", kind: "mc", title: "类比", group: "言语理解", text: "根据前两个词语之间的关系，选出与第三个词语构成相同关系的选项。" },
+  { id: "weights", kind: "weights", title: "天平", group: "知觉推理", text: "上方天平均已平衡。请仅依据已给出的等量关系，选出能使最后一架天平平衡的组合。" },
+  { id: "coding", kind: "coding", title: "编码", group: "加工速度", text: "根据对照表，尽快选择当前数字对应的符号。错误不扣分，但会占用作答时间。" },
+  { id: "rotation", kind: "rotation", title: "心理旋转", group: "知觉推理", text: "选出由左侧图形旋转后可得到的选项。镜像或形状发生改变的选项均不符合要求。" },
 ];
 
 const LETTERS = ["A", "B", "C", "D"];
@@ -54,12 +55,14 @@ const rotationPractice = {
 let timers = [];
 let speedTick = null;
 let lock = false;
+let aiBusy = false;
 let state = load() || fresh();
 
 function fresh() {
   return {
     short: SHORT,
     age: null,
+    gender: null,
     si: 0,
     phase: "intro",
     ii: 0,
@@ -68,6 +71,8 @@ function fresh() {
     search: null,
     coding: null,
     startedAt: null,
+    completeTracked: false,
+    aiReport: null,
   };
 }
 
@@ -85,6 +90,11 @@ function load() {
 
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* private mode */ }
+}
+
+function track(name, value) {
+  if (state.short) return;
+  try { if (typeof window.jzTrack === "function") window.jzTrack(name, value); } catch { /* ignore */ }
 }
 
 function clearTimers() {
@@ -158,7 +168,7 @@ function shell(body) {
       : `${spec.group} · ${state.si + 1} / ${ORDER.length}`;
   app().innerHTML = `
     <header class="top">
-      <a class="mark" href="/" title="返回 Jayz Zhang 首页"><span class="back">←</span><b>认知剖面</b> · 韦氏量尺</a>
+      <a class="mark" href="/" title="返回 Jayz Zhang 首页"><span class="back">←</span><b>IQ 测试</b> · 韦氏量尺</a>
       <div class="progress-note">${esc(note)}</div>
     </header>
     ${progressRail()}
@@ -194,41 +204,58 @@ function drawIntro() {
   const resume = state.phase === "intro" && state.startedAt && state.si > 0;
   shell(`
     <section class="card">
-      <h1>认知剖面</h1>
-      <p class="lede">一套原创题目，结构接近韦氏的四个指数。最后的分数用韦氏量尺：均值 100，标准差 15。140 和别人说的「韦氏 140」在同一个位置。</p>
+      <h1>IQ 测试</h1>
+      <p class="lede">综合认知能力测评，覆盖言语理解、知觉推理、工作记忆与加工速度四项指数。结果以离差智商量尺报告：均值 100，标准差 15，可与韦氏分数在同一量尺上对照。</p>
       <div class="facts">
-        <div class="fact"><b>${state.short ? "约 3 分钟" : "约 45 分钟"}</b><span>一次做完，中途可以关页，进度留在这台浏览器里</span></div>
-        <div class="fact"><b>全量表 + 非言语</b><span>主分数含中文言语；旁边的非言语估计用来跨语言比较</span></div>
-        <div class="fact"><b>16 岁以上</b><span>参照组成年人。推理不限时，速度分测验限时</span></div>
+        <div class="fact"><b>${state.short ? "约 3 分钟" : "约 45 分钟"}</b><span>建议一次完成；进度自动保存在当前浏览器</span></div>
+        <div class="fact"><b>全量表 + 非言语</b><span>全量表包含中文言语任务；非言语估计便于跨语言比较</span></div>
+        <div class="fact"><b>16 岁以上</b><span>以成人为参照；推理任务不限时，加工速度任务限时</span></div>
       </div>
       ${planBlock()}
-      <p class="fine">题目不是瑞文或韦氏原题，也没有使用它们的常模表。这是同一把尺子上的估计，不是心理师用 WAIS 手册换算的临床分数。请在安静处做，不要用搜索、计算器和纸笔。</p>
+      <p class="fine">本测评采用项目反应理论计分。结果可与韦氏分数对照，但并非依据 WAIS 手册换算的临床分数，不适用于诊断、入学或招聘决策。请在安静环境中独立完成，不借助搜索、计算器或纸笔。</p>
       <div class="row start-row">
         <label class="age-field"><span>年龄</span><input class="age" id="age" type="number" min="10" max="90" inputmode="numeric" value="${state.age ?? ""}"></label>
+        <div class="gender-field" role="radiogroup" aria-label="性别"><span>性别</span><div class="pills">${GENDERS.map(([id, label]) => `<label class="pill"><input type="radio" name="gender" value="${id}"${state.gender === id ? " checked" : ""}><span>${label}</span></label>`).join("")}</div></div>
         <button class="btn btn-lg" id="start">开始测验</button>
         ${resume ? `<button class="btn secondary" id="resume">继续上次</button>` : ""}
       </div>
       <p class="fine" id="age-msg"></p>
-      ${state.short ? `<p class="note">缩短预览只检查流程，分数不能解释。</p>` : ""}
+      <p class="fine">年龄与性别仅用于结果背景说明和匿名汇总统计，不参与计分。</p>
+      ${state.short ? `<p class="note">缩短预览仅用于检查流程，分数不具解释意义。</p>` : ""}
     </section>`);
+  const pickedGender = () => {
+    const el = app().querySelector('input[name="gender"]:checked');
+    return el ? el.value : null;
+  };
   document.getElementById("start").onclick = () => {
     const age = Number(document.getElementById("age").value);
     const msg = document.getElementById("age-msg");
     if (!age || age < 16 || age > 90) {
-      msg.textContent = age && age < 16 ? "这套参照是 16 岁以上成人，16 岁以下不做。" : "请填写 16 到 90 之间的年龄。";
+      msg.textContent = age && age < 16 ? "本测评以 16 岁以上成人为参照，暂不适用于 16 岁以下人群。" : "请输入 16 至 90 之间的年龄。";
+      return;
+    }
+    const gender = pickedGender();
+    if (!gender) {
+      msg.textContent = "请选择性别；如不希望提供，可选择「不愿透露」。";
       return;
     }
     state = fresh();
     state.age = age;
+    state.gender = gender;
     state.startedAt = Date.now();
     state.phase = "instruct";
     save();
+    track("iq_start", gender);
+    track("iq_section", ORDER[0].id);
     draw();
   };
   const resumeBtn = document.getElementById("resume");
   if (resumeBtn) {
     resumeBtn.onclick = () => {
       if (!state.age) state.age = Number(document.getElementById("age").value) || state.age;
+      if (!state.gender) state.gender = pickedGender() || "na";
+      save();
+      track("iq_resume", current().id);
       draw();
       armPhase();
     };
@@ -252,6 +279,7 @@ function drawInstruct() {
   };
   document.getElementById("abandon").onclick = () => {
     if (!confirm("放弃这次进度？")) return;
+    track("iq_abandon", spec.id);
     localStorage.removeItem(KEY);
     spanRun = null;
     state = fresh();
@@ -285,7 +313,7 @@ function drawPractice() {
     </section>`);
   bindPicks((pick) => {
     const ok = pick === item.key;
-    document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "对。" : "这题练习的答案不是这个。"} ${esc(item.explain)} <div class="row" style="margin-top:10px"><button class="btn" id="go">开始正式题目</button></div></div>`;
+    document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "回答正确。" : "回答有误。"} ${esc(item.explain)} <div class="row" style="margin-top:10px"><button class="btn" id="go">开始正式题目</button></div></div>`;
     document.getElementById("go").onclick = () => startReal();
     lock = true;
   });
@@ -332,7 +360,7 @@ function drawRun() {
         <p class="count">${state.ii + 1} <span>/ ${items.length}</span></p>
       </div>
       ${renderItem(spec.kind, item)}
-      ${state.ii === 0 ? `<p class="hint">键盘 <kbd>A</kbd>–<kbd>D</kbd> 或 <kbd>1</kbd>–<kbd>4</kbd> 也能作答。选完直接进入下一题，不能回头改。</p>` : ""}
+      ${state.ii === 0 ? `<p class="hint">可使用键盘 <kbd>A</kbd>–<kbd>D</kbd> 或 <kbd>1</kbd>–<kbd>4</kbd> 作答。选择后自动进入下一题，已作答题目不可修改。</p>` : ""}
     </section>`);
   bindPicks((pick) => {
     if (lock) return;
@@ -393,6 +421,7 @@ function advanceSubtest() {
   }
   state.phase = "instruct";
   save();
+  track("iq_section", current().id);
   draw();
 }
 
@@ -450,7 +479,7 @@ function drawSpanPractice() {
   document.getElementById("span-ok").onclick = () => {
     const got = document.getElementById("digits").value.replace(/\D/g, "");
     const ok = got === "47";
-    document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "对。" : "顺序是 4、7。"}倒背和排序的规则会在正式题目前分别写明。<div class="row" style="margin-top:10px"><button class="btn" id="go">开始正式题目</button></div></div>`;
+    document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "回答正确。" : "正确顺序为 4、7。"}倒背与排序规则将在对应题组开始前说明。<div class="row" style="margin-top:10px"><button class="btn" id="go">开始正式题目</button></div></div>`;
     document.getElementById("go").onclick = () => {
       spanRun = { ci: 0, len: state.short ? 3 : 3, trial: 0, passed: false };
       startReal();
@@ -596,7 +625,7 @@ function drawSearchPractice() {
       <div id="feedback"></div>
     </section>`);
   bindSearch(trial, (ok) => {
-    document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "对，右边出现了圆圈。" : "右边第三个是圆圈，和左边目标相同，应选「有」。"}<div class="row" style="margin-top:10px"><button class="btn" id="go">开始 90 秒</button></div></div>`;
+    document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "回答正确：右侧出现了目标圆形。" : "右侧第三个为圆形，与目标相同，应选择「有」。"}<div class="row" style="margin-top:10px"><button class="btn" id="go">开始 90 秒</button></div></div>`;
     if (state.short) document.getElementById("go").textContent = "开始 25 秒";
     document.getElementById("go").onclick = () => startReal();
   });
@@ -684,7 +713,7 @@ function drawCodingPractice() {
   app().querySelectorAll("[data-code]").forEach((btn) => {
     btn.onclick = () => {
       const ok = Number(btn.dataset.code) === 2;
-      document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "对。" : "数字 2 对应第二个符号。"}<div class="row" style="margin-top:10px"><button class="btn" id="go">${state.short ? "开始 25 秒" : "开始 90 秒"}</button></div></div>`;
+      document.getElementById("feedback").innerHTML = `<div class="note">${ok ? "回答正确。" : "数字 2 对应第二个符号。"}<div class="row" style="margin-top:10px"><button class="btn" id="go">${state.short ? "开始 25 秒" : "开始 90 秒"}</button></div></div>`;
       document.getElementById("go").onclick = () => startReal();
     };
   });
@@ -748,6 +777,12 @@ function drawResult() {
   const n = report.nonverbal;
   const gap = f.score - n.score;
   const edge = state.age <= 17 || state.age >= 70;
+  if (!state.completeTracked) {
+    state.completeTracked = true;
+    save();
+    track("iq_complete", state.gender || "na");
+    track("iq_band", f.band);
+  }
   const rows = [
     ["类同", report.subtests.similarities],
     ["词汇", report.subtests.vocabulary],
@@ -764,15 +799,15 @@ function drawResult() {
   ];
   shell(`
     <section class="card">
-      ${state.short ? `<p class="note">这是缩短预览，下面的数字只说明计分能跑通，不能当成你的成绩。</p>` : ""}
+      ${state.short ? `<p class="note">当前为缩短预览，以下分数仅用于验证计分流程，不具解释意义。</p>` : ""}
       <div class="hero">
         <div>
-          <p class="label">全量表估计</p>
+          <p class="label">全量表 IQ</p>
           <p class="iq">${f.score}</p>
           <div class="meta"><span>${esc(f.band)}</span><span>百分位 ${f.percentile}</span><span>95% 区间 ${f.lo}–${f.hi}</span><span>作答信度 ${report.responseReliability.toFixed(2)}</span></div>
         </div>
         <div>
-          <p class="label">非言语估计</p>
+          <p class="label">非言语 IQ</p>
           <p class="iq small">${n.score}</p>
           <div class="meta"><span>${esc(n.band)}</span><span>${n.lo}–${n.hi}</span></div>
         </div>
@@ -784,26 +819,26 @@ function drawResult() {
         ${indexBar("工作记忆", report.indices.wmi)}
         ${indexBar("加工速度", report.indices.psi)}
       </div>
-      ${report.fit.flagged ? `<p class="warn" style="margin-top:16px">易题和难题的对错对不上（约 ${Math.round(report.fit.rate * 100)}% 的难易配对是反的）。这次区间因此加宽，宜再做一次，不要只看点估计。</p>` : ""}
-      ${Math.abs(gap) >= 8 ? `<p class="warn" style="margin-top:16px">全量表和非言语估计差了 ${Math.abs(gap)} 分。全量表含中文言语；和非你同一语言的人比较时，看非言语估计。</p>` : ""}
-      ${edge ? `<p class="fine">你的年龄在参照组边缘。韦氏还会按年龄表再调整，这里没有用那张表。</p>` : `<p class="fine">参照组是 16 岁以上成人，没有按年龄细分。</p>`}
-      <p class="fine report-meta">${reportStamp()}</p>
+      ${report.fit.flagged ? `<p class="warn" style="margin-top:16px">本次作答中约 ${Math.round(report.fit.rate * 100)}% 的难易题对出现反序，作答一致性偏低，置信区间已相应加宽。建议择时重测，并结合区间解读结果。</p>` : ""}
+      ${Math.abs(gap) >= 8 ? `<p class="warn" style="margin-top:16px">全量表与非言语估计相差 ${Math.abs(gap)} 分。全量表包含中文言语任务，进行跨语言比较时建议参考非言语估计。</p>` : ""}
+      ${edge ? `<p class="fine">你的年龄位于参照组边缘。本测评未按年龄分层建立常模，解读时请予以考虑。</p>` : `<p class="fine">参照组为 16 岁以上成人，未按年龄分层。</p>`}
+      <p class="fine report-meta">${state.age ? `${state.age} 岁 · ` : ""}性别：${genderLabel(state.gender)} · ${reportStamp()}</p>
     </section>
     <section class="card" style="margin-top:14px">
       <h2>分测验</h2>
-      <p class="fine">标准分均值 10，标准差 3，和韦氏分测验同一把尺子。1 到 19。</p>
+      <p class="fine">标准分均值 10、标准差 3，范围 1–19，与韦氏分测验量尺一致。</p>
       <table>
         <thead><tr><th>分测验</th><th>原始</th><th>标准分</th></tr></thead>
         <tbody>${rows.map(([name, sub]) => `<tr><td>${name}</td><td>${rawCell(name, sub)}</td><td>${sub.ss}</td></tr>`).join("")}</tbody>
       </table>
       <details class="methods">
-        <summary>这次分数怎么来的</summary>
-        <p>量尺是离差智商：均值 100，标准差 15；分测验均值 10，标准差 3。这是韦氏量表用的那把尺子，不是「心理年龄 ÷ 生理年龄」。</p>
-        <p>每道选择题按三参数逻辑斯蒂模型计分，四选一的猜对率记 0.25。能力用 EAP 估计，先验是标准正态，也就是这把尺子默认的人群分布。</p>
-        <p>图形题的难度按规则层数标定：一层规则最容易，数量相加和异或居中，三层规则最难。干扰项各自只破坏一条规则。这是矩阵推理研究里用规则复杂度预测难度的做法，不是从韦氏或瑞文的常模表抄来的。</p>
-        <p>言语题的难度按概念有多抽象来排。数字广度的中心点用成人广度的公开范围；符号检索和编码的中心点是这两项任务设计时的预期速度。后两项没有普查常模，所以区间更宽。</p>
-        <p>全量表权重是言语理解 0.30、知觉推理 0.32、工作记忆 0.22、加工速度 0.16，按它们与一般智力的大致相关来配。非言语估计去掉言语后重新归一。作答信度 ${report.responseReliability.toFixed(2)} 只反映这次答得稳不稳；公布的区间更宽，因为难度还没有用大样本再校正。${report.fit.flagged ? "这次的难易顺序对不上，区间里已经加上了这一截。" : ""}</p>
-        <p>它和韦氏分数可以比高低。它不是心理师用 WAIS 手册换算出的临床分数，不能用于诊断、入学或招聘。</p>
+        <summary>计分方法说明</summary>
+        <p>量尺采用离差智商：指数均值 100、标准差 15；分测验均值 10、标准差 3，与韦氏量表一致，而非比率智商（心理年龄 ÷ 实际年龄）。</p>
+        <p>选择题采用三参数逻辑斯蒂模型（3PL）计分，四选一猜测参数为 0.25；能力参数以 EAP 估计，先验为标准正态分布。</p>
+        <p>图形题难度依据规则复杂度标定：单一规则最易，数量相加与异或居中，三层规则最难；每个干扰项只违反一条规则。该方法参照矩阵推理研究中以规则复杂度预测题目难度的范式。</p>
+        <p>言语题难度按概念抽象程度排序。数字广度参照成人广度的公开范围；符号检索与编码以任务设计的预期速度为中心点。由于尚未建立大样本常模，相关区间相应加宽。</p>
+        <p>全量表权重为言语理解 0.30、知觉推理 0.32、工作记忆 0.22、加工速度 0.16，依据各指数与一般智力因素的相关程度配置；非言语估计去除言语理解后重新归一。作答信度 ${report.responseReliability.toFixed(2)} 反映本次作答的一致性；由于题目难度尚未经大样本校准，报告的置信区间相应更宽。${report.fit.flagged ? "本次作答一致性偏低，区间已额外加宽。" : ""}</p>
+        <p>使用范围：结果可与韦氏分数在同一量尺上对照，但并非依据 WAIS 手册换算的临床分数，不适用于诊断、入学或招聘决策。</p>
       </details>
       <div class="row" style="margin-top:14px">
         <button class="btn" id="copy">复制结果</button>
@@ -811,19 +846,72 @@ function drawResult() {
         <button class="btn secondary" id="again">重新开始</button>
         <a class="btn secondary" href="/">返回首页</a>
       </div>
-    </section>`);
+    </section>
+    ${aiCard()}`);
   state._report = report;
-  document.getElementById("print").onclick = () => window.print();
+  bindAi(report);
+  document.getElementById("print").onclick = () => {
+    track("iq_print");
+    window.print();
+  };
   document.getElementById("copy").onclick = async () => {
-    const text = `认知剖面（韦氏量尺，均值 100，标准差 15）\n全量表估计 ${f.score}（${f.band}，百分位 ${f.percentile}，95% ${f.lo}–${f.hi}，作答信度 ${report.responseReliability.toFixed(2)}）\n非言语估计 ${n.score}（${n.lo}–${n.hi}）\n言语理解 ${report.indices.vci.score}　知觉推理 ${report.indices.pri.score}\n工作记忆 ${report.indices.wmi.score}　加工速度 ${report.indices.psi.score}\n不是 WAIS 临床分数。`;
+    const text = `IQ 测试（韦氏量尺，均值 100，标准差 15）\n全量表 IQ ${f.score}（${f.band}，百分位 ${f.percentile}，95% ${f.lo}–${f.hi}，作答信度 ${report.responseReliability.toFixed(2)}）\n非言语 IQ ${n.score}（${n.lo}–${n.hi}）\n言语理解 ${report.indices.vci.score}　知觉推理 ${report.indices.pri.score}\n工作记忆 ${report.indices.wmi.score}　加工速度 ${report.indices.psi.score}\n注：可与韦氏量尺对照，非 WAIS 临床分数。`;
     try { await navigator.clipboard.writeText(text); } catch { /* ignore */ }
+    track("iq_copy");
     document.getElementById("copy").textContent = "已复制";
   };
   document.getElementById("again").onclick = () => {
+    track("iq_restart");
     localStorage.removeItem(KEY);
     spanRun = null;
     state = fresh();
     draw();
+  };
+}
+
+function aiCard() {
+  const disabled = state.short;
+  return `<section class="card ai-card" style="margin-top:14px">
+      <div class="card-head"><div><p class="label">AI 解读 · DeepSeek</p><h2>个人分析报告</h2></div></div>
+      <p class="fine">根据本次的汇总分数生成文字解读。仅发送年龄、性别和各项分数，不包含逐题作答；内容由模型生成，请结合置信区间理解。</p>
+      <div class="ai-body" id="ai-body">${state.aiReport ? renderMarkdown(state.aiReport) : ""}</div>
+      <div class="row ai-row">
+        <button class="btn" id="ai-run"${disabled ? " disabled" : ""}>${state.aiReport ? "重新生成" : "生成分析报告"}</button>
+      </div>
+      <p class="fine" id="ai-msg">${disabled ? "缩短预览的分数不具解释意义，不提供 AI 报告。" : ""}</p>
+    </section>`;
+}
+
+function bindAi(report) {
+  const btn = document.getElementById("ai-run");
+  if (!btn || state.short) return;
+  btn.onclick = async () => {
+    if (aiBusy) return;
+    aiBusy = true;
+    const body = document.getElementById("ai-body");
+    const msg = document.getElementById("ai-msg");
+    btn.disabled = true;
+    btn.textContent = "正在生成…";
+    msg.textContent = "通常需要 15–40 秒，请保持页面打开。";
+    body.classList.add("loading");
+    track("iq_ai_run");
+    const minutes = state.startedAt ? Math.max(1, Math.round((Date.now() - state.startedAt) / 60000)) : null;
+    try {
+      const text = await requestAiReport(buildAiPayload(report, { age: state.age, gender: state.gender, minutes }));
+      state.aiReport = text;
+      save();
+      body.innerHTML = renderMarkdown(text);
+      msg.textContent = "";
+      track("iq_ai_ok");
+    } catch (err) {
+      msg.textContent = `生成失败：${err.message}`;
+      track("iq_ai_error");
+    } finally {
+      aiBusy = false;
+      body.classList.remove("loading");
+      btn.disabled = false;
+      btn.textContent = state.aiReport ? "重新生成" : "生成分析报告";
+    }
   };
 }
 
@@ -888,7 +976,7 @@ function bell(node) {
     <line x1="${x.toFixed(1)}" y1="8" x2="${x.toFixed(1)}" y2="${BASE}" stroke="#8c3a22" stroke-width="2"/>
     <circle cx="${x.toFixed(1)}" cy="8" r="3.5" fill="#8c3a22"/>
   </svg>
-  <p class="fine bell-note">竖线是你的点估计，浅色区域是 95% 区间。曲线是均值 100、标准差 15 的常态分布。</p>`;
+  <p class="fine bell-note">竖线为点估计，浅色区域为 95% 置信区间；曲线为均值 100、标准差 15 的常态分布。</p>`;
 }
 
 document.addEventListener("keydown", (e) => {

@@ -1,12 +1,13 @@
-# 认知剖面 — Codex 交接说明
+# IQ 测试（原「认知剖面」）— Codex 交接说明
 
 给后续模型用的规格。对话记录是决策过程；实现以本文件和当前代码为准。
 
 站点路径：`/apps/cognitive-profile/`
 源码：`public/apps/cognitive-profile/`
 作品页：`src/content/projects/cognitive-profile/index.md`
-封面：`public/images/cognitive-profile.svg`
-纯静态，无构建、无后端、无账号。进度存在本机 `localStorage`，键名 `cognitive-profile-v2`（`?short=1` 用 `cognitive-profile-short-v2`）。
+封面：`public/images/iq-test.svg`（作品卡片），分享图 `public/og/iq-test.png`（1200×630）
+短链：`/iq` 与 `/cognitive-profile` 均重定向到站点路径。路径和 localStorage 键名沿用旧名，避免断链和丢进度。
+测验本身纯静态，无构建、无账号。唯一的网络请求是可选的 AI 报告和匿名埋点（见下文）。进度存在本机 `localStorage`，键名 `cognitive-profile-v2`（`?short=1` 用 `cognitive-profile-short-v2`）。
 
 ## 产品决定（不要推翻）
 
@@ -59,6 +60,7 @@
 | `bank.js` | 题库、`buildForm(short)`、`validateForm`。 |
 | `engine.js` | `scoreSession`、EAP、Guttman 拟合。 |
 | `render.js` | 单元格、天平、多边形、符号的 SVG。 |
+| `ai-report.js` | 性别选项、DeepSeek 请求体、请求与超时、安全的 Markdown 渲染。 |
 
 `?short=1` 只用于走通流程：每类少量题、广度固定 3 位、速度 25 秒。结果页必须标明分数不能解释。不要把缩短模式当正式测验。
 
@@ -104,9 +106,17 @@ Guttman 拟合：题按难度排序，较易做错且较难做对、难度差至
 
 改题或改参数后，用模拟答卷再跑 `scoreSession`：中等约 100，全部做对的点估计留在 130 出头且区间盖住 140，全错明显低于 80。难易反序要能标成拟合不好。
 
+## 性别、AI 报告与埋点
+
+- 开始前必须选择性别（男 / 女 / 其他 / 不愿透露），只用于报告背景和匿名统计，不参与计分。
+- AI 报告由用户在结果页手动触发，POST 到 `https://api.jayzzhang.online`（与简历生成器同一个 Cloudflare Worker），`x_kind: "iq"`，模型 `deepseek-chat`。
+- 请求体只含年龄、性别、用时和汇总分数（全量表、非言语、四项指数、分测验标准分、区间、拟合标记）。**不发送逐题作答或正确答案。**system prompt 禁止据性别或年龄推断能力，并要求保留使用范围声明。
+- `?short=1` 下 AI 按钮禁用，埋点不发送。
+- 埋点通过 `/js/jz-analytics.js`（`window.jzTrack`），事件：`iq_start`(性别) `iq_section`(分测验 id) `iq_resume` `iq_abandon`(分测验 id) `iq_complete`(性别，只发一次) `iq_band`(水平) `iq_print` `iq_copy` `iq_restart` `iq_ai_run` `iq_ai_ok` `iq_ai_error`。新增事件必须同步到 `worker.js` 的 `TRACK_EVENTS`，带值的加进 `TRACK_PROP_EVENTS`。
+
 ## 不要做的事
 
-- 不要接账号、后端或把答案发到服务器。
+- 不要接账号；不要把逐题作答或正确答案发到服务器（AI 报告只用汇总分数）。
 - 不要在正式模式把正确答案写进 DOM。`?short=1` 的广度提示只属于缩短预览。
 - 不要为了把满分点估计抬到 145 而放宽先验。
 - 不要把加工速度的设计均值说成人口普查常模。

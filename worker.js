@@ -18,7 +18,7 @@ const ALLOWED_ORIGINS = [
   'https://jay-z-zhang.github.io',
 ];
 
-const VALID_KINDS = new Set(['polish', 'rewrite', 'import', 'jd', 'unknown']);
+const VALID_KINDS = new Set(['polish', 'rewrite', 'import', 'jd', 'iq', 'unknown']);
 
 function corsHeaders(origin) {
   const allow = ALLOWED_ORIGINS.includes(origin) || /^http:\/\/localhost(:\d+)?$/.test(origin || '');
@@ -197,8 +197,23 @@ const TRACK_EVENTS = new Set([
   'resume_template',
   'resume_lang',
   'resume_onboard',
+  'iq_start',
+  'iq_section',
+  'iq_resume',
+  'iq_abandon',
+  'iq_complete',
+  'iq_band',
+  'iq_print',
+  'iq_copy',
+  'iq_restart',
+  'iq_ai_run',
+  'iq_ai_ok',
+  'iq_ai_error',
 ]);
-const TRACK_PROP_EVENTS = new Set(['resume_template', 'resume_lang', 'resume_onboard']);
+const TRACK_PROP_EVENTS = new Set([
+  'resume_template', 'resume_lang', 'resume_onboard',
+  'iq_start', 'iq_section', 'iq_resume', 'iq_abandon', 'iq_complete', 'iq_band',
+]);
 
 function sanitizePath(p) {
   if (typeof p !== 'string') return '/';
@@ -239,11 +254,11 @@ async function logTrack(env, { e, p, r, v, ip, day }) {
 }
 
 async function handleTrack(request, env, ctx, headers) {
-  if (!env.RATE_LIMIT) return new Response('ok', { status: 204, headers });
+  if (!env.RATE_LIMIT) return new Response(null, { status: 204, headers });
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   const hourKey = `t-rate:${ip}:${new Date().toISOString().slice(0, 13)}`;
   const c = parseInt(await env.RATE_LIMIT.get(hourKey) || '0');
-  if (c >= 120) return new Response('ok', { status: 204, headers });
+  if (c >= 120) return new Response(null, { status: 204, headers });
   ctx.waitUntil(env.RATE_LIMIT.put(hourKey, String(c + 1), { expirationTtl: 3600 }));
 
   let e = '', p = '', r = '', v = '';
@@ -261,14 +276,14 @@ async function handleTrack(request, env, ctx, headers) {
     r = body.r || '';
     v = body.v || '';
   }
-  if (!TRACK_EVENTS.has(e)) return new Response('ok', { status: 204, headers });
+  if (!TRACK_EVENTS.has(e)) return new Response(null, { status: 204, headers });
   p = sanitizePath(p);
   r = String(r || '').replace(/^https?:\/\//, '').split('/')[0].slice(0, 80);
   v = TRACK_PROP_EVENTS.has(e) ? String(v).replace(/[^\w\-\u4e00-\u9fff]/g, '').slice(0, 32) : '';
 
   const day = new Date().toISOString().slice(0, 10);
   ctx.waitUntil(logTrack(env, { e, p, r, v, ip, day }));
-  return new Response('ok', { status: 204, headers });
+  return new Response(null, { status: 204, headers });
 }
 
 export default {

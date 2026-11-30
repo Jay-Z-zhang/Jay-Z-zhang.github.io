@@ -38,6 +38,7 @@ export default defineConfig({
     "/viral-calculator": "/apps/viral-calculator/",
     "/haloflux": "/apps/haloflux/",
     "/cognitive-profile": "/apps/cognitive-profile/",
+    "/iq": "/apps/cognitive-profile/",
     "/tags": "/blog/",
     "/tags/上线": "/blog/",
     "/tags/出海": "/blog/",
