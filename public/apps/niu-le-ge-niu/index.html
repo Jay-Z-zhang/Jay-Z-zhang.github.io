@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#746e34">
+  <meta name="description" content="牛了个牛，一款手绘牧场叠牌消除游戏。揭开木牌，凑齐同款，清空整个牧场。">
+  <meta property="og:title" content="牛了个牛 · 牧场叠牌">
+  <meta property="og:description" content="从小牛犊到牧场终极挑战，找出每一张藏起来的木牌。">
+  <meta property="og:image" content="https://www.jayzzhang.online/apps/niu-le-ge-niu/art/cover.webp">
+  <title>牛了个牛 · 牧场叠牌</title>
+  <link rel="icon" href="./art/cow.png" type="image/png">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="preload" href="./art/tiles.webp" as="image">
+</head>
+<body>
+  <header class="mast shell">
+    <a class="pill mast-home lobby-chrome" href="/" aria-label="返回个人首页">← <span>个人首页</span></a>
+    <span class="mast-sign lobby-chrome">牧场游戏社</span>
+    <button class="pill round-chrome" id="back" type="button" aria-label="返回难度选择">← <span>选关</span></button>
+    <div class="round-heading round-chrome"><h1 id="round-title" tabindex="-1"></h1></div>
+    <button class="pill round-chrome" id="restart" type="button" aria-label="重开本局">重开</button>
+    <button class="pill" id="sound" type="button" aria-label="音效" aria-pressed="true" data-needs-game disabled><span aria-hidden="true" class="sound-mark">♪</span><span id="sound-state">音效开</span></button>
+  </header>
+
+  <main class="shell">
+    <section id="lobby" class="lobby">
+      <article class="poster" aria-labelledby="title">
+        <img class="poster-art" src="./art/cover.webp" width="1280" height="853" alt="" fetchpriority="high">
+        <div class="poster-copy">
+          <span class="stamp">牧场叠牌游戏</span>
+          <h1 id="title" tabindex="-1">牛了个牛</h1>
+          <p>木牌叠成山，能收完才算牛。</p>
+          <div class="poster-actions">
+            <button class="button primary" id="quick-start" type="button" data-needs-game disabled>从小牛犊玩起 <span aria-hidden="true">→</span></button>
+            <a class="button secondary" href="#modes-title">选择难度</a>
+          </div>
+        </div>
+      </article>
+      <section class="mode-sheet paper" aria-labelledby="modes-title">
+        <div class="panel-heading">
+          <span class="eyebrow">牧场挑战</span>
+          <h2 id="modes-title" tabindex="-1">选择难度</h2>
+          <p>点开未被压住的木牌。同款在食槽里凑齐就会消除，食槽装满却没凑成一组，就得重来。</p>
+        </div>
+        <p class="boot-note" id="boot-note" role="status">正在载入游戏…</p>
+        <p class="boot-note" id="local-preview" hidden>这是本地文件，无法在此开局。<a href="http://localhost:4321/apps/niu-le-ge-niu/?preview=1">打开本地试玩页</a></p>
+        <noscript><p class="boot-note">请开启 JavaScript 后进入牧场。</p></noscript>
+        <div id="modes" class="modes">
+          <button class="mode" data-mode="easy" type="button" data-needs-game disabled><strong>小牛犊</strong></button>
+          <button class="mode" data-mode="middle" type="button" data-needs-game disabled><strong>放牛娃</strong></button>
+          <button class="mode" data-mode="hard" type="button" data-needs-game disabled><strong>老把式</strong></button>
+          <button class="mode" data-mode="lunatic" type="button" data-needs-game disabled><strong>斗牛场</strong></button>
+          <button class="mode" data-mode="sky" type="button" data-needs-game disabled><strong>牛魔王</strong></button>
+          <button class="mode" data-mode="ranch" type="button" data-needs-game disabled><strong>牛了个牛</strong></button>
+        </div>
+        <button id="custom-open" class="custom-link" type="button" data-needs-game disabled><span><strong>自己配草料</strong><small>自订图案种类、层数和食槽容量</small></span><b aria-hidden="true">→</b></button>
+      </section>
+    </section>
+
+    <section id="play" class="play" hidden aria-labelledby="round-title">
+      <div class="play-grid">
+        <section class="field-panel" aria-label="叠牌棋盘">
+          <div class="field-hud">
+            <span id="progress-text">已消除 0 / 0</span>
+            <progress id="progress" value="0" max="1" aria-label="已消除的木牌数量"></progress>
+          </div>
+          <div class="field-stage"><div class="field-frame"><div id="board" class="board"></div></div></div>
+          <div id="reserves" class="reserves" aria-label="备牌堆"></div>
+          <div class="trough" id="trough" aria-label="食槽">
+            <div class="trough-label"><span>食槽</span><span id="slot-count"></span></div>
+            <div class="slots" id="slots"></div>
+          </div>
+        </section>
+        <aside class="tool-panel paper" aria-labelledby="tools-title">
+          <div class="panel-heading"><span class="eyebrow">牧场工具箱</span><h2 id="tools-title">六件道具</h2><p id="rule"></p></div>
+          <div id="tools" class="tools"></div>
+          <p id="notice" class="notice" role="status" aria-live="polite">挑一张没被压住的木牌吧。</p>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="paper modal" id="custom" aria-labelledby="custom-title">
+    <div class="panel-heading">
+      <span class="eyebrow">自定义挑战</span>
+      <h2 id="custom-title">自己配草料</h2>
+      <p>图案从 24 种牧场木牌中按顺序选取，实际牌数会补齐至整组。</p>
+    </div>
+    <form id="custom-form">
+      <div class="custom-fields" id="custom-fields"></div>
+      <p id="custom-note" role="status" class="form-note"></p>
+      <div class="modal-actions">
+        <button type="button" class="button secondary" id="custom-close">返回</button>
+        <button type="reset" class="button secondary">恢复默认</button>
+        <button type="submit" class="button primary">开始挑战</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="result" class="paper modal result" aria-labelledby="result-title">
+    <div class="result-effects" aria-hidden="true"></div>
+    <span class="stamp" id="result-stamp"></span>
+    <img id="result-art" width="560" height="560" alt="">
+    <h2 id="result-title"></h2>
+    <p id="result-note"></p>
+    <div class="modal-actions">
+      <button type="button" id="result-back" class="button secondary">选其他难度</button>
+      <button type="button" id="result-retry" class="button primary">再来一局</button>
+    </div>
+  </dialog>
+
+  <div id="air" class="air" aria-hidden="true"><canvas id="spark"></canvas></div>
+  <script>
+    const bootNote = document.getElementById('boot-note');
+    if (location.protocol === 'file:') {
+      bootNote.hidden = true;
+      document.getElementById('local-preview').hidden = false;
+      document.querySelector('.mast-home').href = 'http://localhost:4321/';
+    } else {
+      import('./main.js').catch((error) => {
+        bootNote.textContent = '游戏未能加载，请刷新页面后重试。';
+        console.error(error);
+      });
+    }
+  </script>
+</body>
+</html>

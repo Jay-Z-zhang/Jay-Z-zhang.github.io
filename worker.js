@@ -212,11 +212,18 @@ const TRACK_EVENTS = new Set([
   'iq_mode',
   'iq_search',
   'iq_coding',
+  'niu_start',
+  'niu_win',
+  'niu_lose',
+  'niu_skill',
+  'niu_restart',
+  'niu_custom',
 ]);
 const TRACK_PROP_EVENTS = new Set([
   'resume_template', 'resume_lang', 'resume_onboard',
   'iq_start', 'iq_section', 'iq_resume', 'iq_abandon', 'iq_complete', 'iq_band',
   'iq_mode', 'iq_search', 'iq_coding',
+  'niu_start', 'niu_win', 'niu_lose', 'niu_skill', 'niu_restart',
 ]);
 
 function sanitizePath(p) {

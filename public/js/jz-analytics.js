@@ -1,4 +1,5 @@
 (function () {
+  if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || new URLSearchParams(location.search).get('preview') === '1') return;
   var EP = 'https://api.jayzzhang.online/t';
   var lastPv = '';
 
