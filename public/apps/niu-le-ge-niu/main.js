@@ -363,7 +363,7 @@ const lobbyModes = MODES.map((item) => {
   const button = select('modes').querySelector(`[data-mode="${item.id}"]`);
   const mode = { ...item, name: button.querySelector('strong').textContent };
   button.append(sprite(make('span', 'glyph'), item.icon),
-    make('small', 'mode-stats', `${item.difficulty} · ${item.config.levelNum} 层 · ${countTiles(item.config)} 张`), make('small', 'mode-note', item.note));
+    make('small', 'mode-stats', `${item.difficulty} / ${item.config.levelNum} 层 / ${countTiles(item.config)} 张`), make('small', 'mode-note', item.note));
   button.addEventListener('click', () => start(mode));
   return mode;
 });
@@ -420,9 +420,26 @@ function soundStatus() {
   effects.setMuted(muted);
   select('sound').setAttribute('aria-pressed', !muted);
   select('sound-state').textContent = muted ? '音效关' : '音效开';
+  if (muted) music.pause();
 }
+const music = new Audio('./audio/bgm.mp3');
+music.loop = true;
+music.preload = 'none';
+music.volume = .28;
+function startMusic() {
+  if (muted) return;
+  music.play().catch(() => {});
+}
+document.addEventListener('pointerdown', startMusic, { once: true, capture: true });
 soundStatus();
-select('sound').addEventListener('click', () => { muted = !muted; writePref('niu-muted', muted ? '1' : '0'); soundStatus(); if (!muted) effects.sound('pick'); });
+select('sound').addEventListener('click', () => {
+  muted = !muted;
+  writePref('niu-muted', muted ? '1' : '0');
+  soundStatus();
+  if (muted) return;
+  effects.sound('pick');
+  startMusic();
+});
 select('quick-start').addEventListener('click', () => start(lobbyModes[0]));
 select('restart').addEventListener('click', () => start(mode, true));
 select('result-retry').addEventListener('click', () => start(mode, true));
