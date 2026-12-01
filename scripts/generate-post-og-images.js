@@ -9,12 +9,12 @@ const posts = [
     id: '01-attribution-system',
     title: '归因系统从 0 到 1',
     subtitle: '增长 PM 的完整指南',
-    desc: '从 SHEIN 两层模型到 TrainPal 实战落地',
+    desc: '从 0 到 1 搭建归因和渠道评估',
     tag: '归因'
   },
   {
-    id: '02-shein-vs-trainpal',
-    title: 'SHEIN vs TrainPal',
+    id: '02-channel-quality',
+    title: '渠道质量评估',
     subtitle: '增长方法论的底层共通逻辑',
     desc: '大盘 LTV 对比 / 渠道质量矩阵 / 回本公式',
     tag: '竞品分析'

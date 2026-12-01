@@ -2,24 +2,24 @@ import type { Metadata, Site, Socials } from "@types";
 
 export const SITE: Site = {
   TITLE: "Jayz Zhang",
-  DESCRIPTION: "Growth PM @ Trip & TrainPal | 用 AI 重构工作方式",
+  DESCRIPTION: "做增长产品，也做小工具。这里放文章、作品，探索 AI 边界。",
   NUM_POSTS_ON_HOMEPAGE: 5,
-  NUM_PROJECTS_ON_HOMEPAGE: 4,
+  NUM_PROJECTS_ON_HOMEPAGE: 5,
 };
 
 export const HOME: Metadata = {
-  TITLE: "Home",
-  DESCRIPTION: "Jayz Zhang - Growth PM, AI-driven product builder.",
+  TITLE: "首页",
+  DESCRIPTION: "我是 Jayz Zhang，做增长产品，也做小工具。这里放文章、作品，探索 AI 边界。",
 };
 
 export const BLOG: Metadata = {
-  TITLE: "Blog",
-  DESCRIPTION: "增长方法论、产品思考、AI 工具实践。",
+  TITLE: "文章",
+  DESCRIPTION: "增长、产品思考，以及探索 AI 边界的实践。",
 };
 
 export const PROJECTS: Metadata = {
-  TITLE: "Projects",
-  DESCRIPTION: "我做过的产品和工具，大部分开源在 GitHub。",
+  TITLE: "作品",
+  DESCRIPTION: "我做过的产品，和能直接打开的小工具。",
 };
 
 export const SOCIALS: Socials = [

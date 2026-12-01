@@ -32,10 +32,10 @@ const svg = `
   <text x="110" y="260" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="bold" fill="#ffffff">Jayz Zhang</text>
 
   <!-- Tagline -->
-  <text x="110" y="310" font-family="Arial, Helvetica, sans-serif" font-size="32" fill="#94a3b8">Growth PM · 用 AI 重构工作方式</text>
+  <text x="110" y="310" font-family="Arial, Helvetica, sans-serif" font-size="32" fill="#94a3b8">做增长产品，也做小工具</text>
 
   <!-- Description -->
-  <text x="110" y="380" font-family="Arial, Helvetica, sans-serif" font-size="24" fill="#64748b">增长方法论 · 产品思考 · AI 工具实践</text>
+  <text x="110" y="380" font-family="Arial, Helvetica, sans-serif" font-size="24" fill="#64748b">文章、作品，以及探索 AI 边界</text>
 
   <!-- Website URL -->
   <text x="110" y="500" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#4ade80">jayzzhang.online</text>
