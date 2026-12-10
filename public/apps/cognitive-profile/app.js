@@ -267,6 +267,7 @@ function drawIntro() {
     <section class="card">
       <h1>IQ 测试</h1>
       <p class="lede">综合认知能力测评，覆盖言语理解、知觉推理、工作记忆与加工速度四项指数。结果以离差智商量尺报告：均值 100，标准差 15，可与韦氏分数在同一量尺上对照。</p>
+      <p class="fine"><a href="./zh-cn/">新版 10 分钟测验与语言选择</a></p>
       ${modePicker(picked)}
       <div id="mode-detail">${modeDetail(picked)}</div>
       <p class="fine">本测评采用项目反应理论计分。结果可与韦氏分数对照，但并非依据 WAIS 手册换算的临床分数，不适用于诊断、入学或招聘决策。请在安静环境中独立完成，不借助搜索、计算器或纸笔。</p>

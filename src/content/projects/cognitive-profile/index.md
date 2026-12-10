@@ -8,7 +8,9 @@ image: "/og/iq-test.png"
 cover: "/images/iq-test.svg"
 ---
 
-一套在浏览器内完成的综合认知能力测评，覆盖言语理解、知觉推理、工作记忆与加工速度四项指数。结果以离差智商量尺报告（均值 100，标准差 15），同时给出全量表 IQ 与非言语 IQ，便于跨语言比较。
+一套在浏览器内完成的综合认知能力测评，覆盖言语理解、知觉推理、工作记忆与加工速度四项指数。结果以离差智商量尺报告（均值 100，标准差 15），并给出全量表估计分与非言语估计分。请使用自己最熟悉的语言作答。不同语言版本尚未做跨语言校准，分数不宜直接比较。
+
+10 分钟版：[英语 IQ test](/apps/cognitive-profile/en/) · [Test de QI en français](/apps/cognitive-profile/fr/) · [Test de inteligencia en español](/apps/cognitive-profile/es/) · [简体中文智商测试](/apps/cognitive-profile/zh-cn/)
 
 ## 功能亮点
 
