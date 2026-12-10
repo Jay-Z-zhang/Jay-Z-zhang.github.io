@@ -6,5 +6,17 @@ compatibility_date = "2024-01-01"
 binding = "RATE_LIMIT"
 id = "b42c82bd7e3845b5bc4c23c5f0dbd461"
 
+[[routes]]
+pattern = "www.jayzzhang.online/ops/stats*"
+zone_name = "jayzzhang.online"
+
+[[routes]]
+pattern = "www.jayzzhang.online/ops/subscribers*"
+zone_name = "jayzzhang.online"
+
+[vars]
+ACCESS_TEAM = "jayzzhang"
+ACCESS_AUD = "756221190331e6fc3430de7163b1dd4a6147fc58bf339e03d1575f107c6f8e41"
+
 # Deploy: npx wrangler deploy
 # Set secret: npx wrangler secret put DEEPSEEK_API_KEY

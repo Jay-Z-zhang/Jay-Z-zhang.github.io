@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<title>数据看板</title>
+<title>全站数据看板</title>
 <style>
 :root{
   --bg:#0b0f18;--card:#121826;--line:#243044;--text:#e8eef7;--muted:#8b95a8;--accent:#818cf8;
@@ -76,10 +76,18 @@ select{background:#0b0f18;border:1px solid var(--line);color:var(--text);border-
 .sub-item .ts{color:var(--muted);font-size:10px;}
 .ai-bars{display:flex;flex-direction:column;gap:6px;margin-top:6px;}
 .ai-row{display:grid;grid-template-columns:70px 1fr 60px;gap:8px;align-items:center;font-size:11px;}
+ .ai-row.wide{grid-template-columns:108px 1fr 48px;}
 .ai-row .lbl{color:var(--muted);}
 .ai-row .barw{height:14px;background:rgba(129,140,248,.1);border-radius:4px;overflow:hidden;}
 .ai-row .barf{height:100%;background:linear-gradient(90deg,#818cf8,#a78bfa);border-radius:4px;transition:width .3s;}
 .ai-row .num{text-align:right;font-variant-numeric:tabular-nums;color:var(--text);}
+
+.section{font-size:11px;color:var(--muted);letter-spacing:.08em;margin:16px 2px 8px;}
+.paths{width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;}
+.paths th,.paths td{padding:6px 4px;border-bottom:1px solid rgba(36,48,68,.8);text-align:left;font-weight:500;}
+.paths th{color:var(--muted);font-size:10px;font-weight:650;}
+.paths td.num,.paths th.num{text-align:right;font-variant-numeric:tabular-nums;}
+.paths .path{color:var(--muted);font-size:10px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px;}
 
 details{margin-top:12px;color:var(--muted);font-size:11px;line-height:1.65;}
 details summary{cursor:pointer;color:#a5b4fc;}
@@ -98,8 +106,8 @@ details summary{cursor:pointer;color:#a5b4fc;}
 <body>
 <div id="gate" class="gate">
   <form class="gate-card" onsubmit="return login(event)">
-    <h1>数据看板</h1>
-    <p>输入 STATS_TOKEN 进入</p>
+    <h1>全站数据看板</h1>
+    <p>和远程桌面是同一次手机扫码。扫码进入后会自动加载；如果没有自动进入，再输入 STATS_TOKEN。</p>
     <input id="tokenInput" type="password" autocomplete="current-password" placeholder="STATS_TOKEN" autofocus>
     <div class="row" style="margin-top:14px;"><button class="btn btn-primary" type="submit">进入</button></div>
     <div id="gateErr" class="err"></div>
@@ -108,7 +116,7 @@ details summary{cursor:pointer;color:#a5b4fc;}
 
 <div id="app" class="wrap hidden">
   <div class="top">
-    <h1>流量看板</h1>
+    <h1>全站数据看板</h1>
     <div class="row">
       <select id="daysSel" onchange="load()">
         <option value="7">近 7 天</option>
@@ -127,10 +135,10 @@ details summary{cursor:pointer;color:#a5b4fc;}
   <div class="kpis">
     <div class="kpi" title="page_view 次数之和，UTC 日"><div class="l">页面浏览量 PV</div><div class="n" id="kPv">—</div><div class="d" id="dPv"></div></div>
     <div class="kpi" title="每日 IP 去重后加总"><div class="l">日活加总 ΣDAU</div><div class="n" id="kUv">—</div><div class="d" id="dUv"></div></div>
-    <div class="kpi" title="订阅者数量"><div class="l">Newsletter 订阅</div><div class="n" id="kSub">—</div><div class="d" id="dSub"></div></div>
-    <div class="kpi" title="首页 PV → 订阅事件转化率"><div class="l">订阅转化率</div><div class="n" id="kSubCr">—</div><div class="d" id="dSubCr"></div></div>
-    <div class="kpi" title="简历工具页 pathname 的 PV"><div class="l">简历工具 PV</div><div class="n" id="kResumePv">—</div><div class="d" id="dResumePv"></div></div>
-    <div class="kpi" title="导出 PDF + 下载 HTML + 分享"><div class="l">简历产出次数</div><div class="n" id="kOut">—</div><div class="d" id="dOut"></div></div>
+    <div class="kpi" title="iq_complete"><div class="l">IQ 完成</div><div class="n" id="kIq">—</div><div class="d" id="dIq"></div></div>
+    <div class="kpi" title="niu_start"><div class="l">牛了个牛开局</div><div class="n" id="kNiu">—</div><div class="d" id="dNiu"></div></div>
+    <div class="kpi" title="导出 PDF + 下载 HTML + 分享"><div class="l">简历产出</div><div class="n" id="kOut">—</div><div class="d" id="dOut"></div></div>
+    <div class="kpi" title="DeepSeek 代理调用次数"><div class="l">AI 调用</div><div class="n" id="kAi">—</div><div class="d" id="dAi"></div></div>
   </div>
 
   <!-- 全站每日 + 订阅列表 -->
@@ -142,44 +150,82 @@ details summary{cursor:pointer;color:#a5b4fc;}
     </div>
     <div class="card">
       <div class="head">
-        <h2>Newsletter 订阅</h2>
-        <span class="hint" id="subMeta" style="margin-bottom:0;"></span>
+        <h2>访问来源</h2>
+        <span class="hint" id="refMeta" style="margin-bottom:0;"></span>
       </div>
-      <div class="hint">最近 20 位订阅者（脱敏显示）</div>
-      <div class="sub-list" id="subList"></div>
+      <div class="hint">只记来源域名，不记完整链接</div>
+      <div class="ai-bars" id="refList"></div>
     </div>
+  </div>
+
+  <div class="section">访问设备</div>
+  <div class="grid3">
+    <div class="card"><div class="head"><h2>终端</h2></div><div class="hint">手机和平板浏览器记为 H5</div><div class="ai-bars" id="termBars"></div></div>
+    <div class="card"><div class="head"><h2>操作系统</h2></div><div class="hint">按浏览器标识归类</div><div class="ai-bars" id="osBars"></div></div>
+    <div class="card"><div class="head"><h2>地区与语言</h2></div><div class="hint">地区来自 IP，只到国家或省级，不记录 IP</div><div class="ai-bars" id="geoBars"></div><div class="ai-bars" id="langBars" style="margin-top:12px;"></div></div>
   </div>
 
   <!-- 页面分布 + 趋势 + AI 分布 -->
   <div class="grid3">
     <div class="card">
-      <div class="head"><h2>各子页浏览量</h2></div>
-      <div class="hint">按页面聚合 PV，Top 8</div>
+      <div class="head"><h2>产品浏览量</h2></div>
+      <div class="hint">按产品归类，不含看板自身</div>
       <div class="plot" id="chartPages"></div>
     </div>
     <div class="card">
-      <div class="head"><h2>子页每日趋势</h2></div>
-      <div class="hint">Top 6 页面</div>
+      <div class="head"><h2>页面每日趋势</h2></div>
+      <div class="hint">浏览量最高的 6 个地址</div>
       <div class="plot" id="chartPageTrend"></div>
       <div class="legend" id="legend"></div>
     </div>
     <div class="card">
-      <div class="head"><h2>AI 功能使用分布</h2></div>
-      <div class="hint">AI 润色 / 单段改写 / 简历导入 调用次数</div>
+      <div class="head"><h2>IQ 语言分布</h2></div>
+      <div class="hint">按页面地址统计浏览量</div>
+      <div class="ai-bars" id="iqLang"></div>
+    </div>
+  </div>
+
+  <div class="section">产品</div>
+  <div class="grid">
+    <div class="card">
+      <div class="head"><h2>IQ 测试</h2><span class="hint" id="iqMeta" style="margin-bottom:0;"></span></div>
+      <div class="hint">打开页面 → 开始 → 完成</div>
+      <div class="funnel" id="iqFunnel"></div>
+    </div>
+    <div class="card">
+      <div class="head"><h2>牛了个牛</h2><span class="hint" id="niuMeta" style="margin-bottom:0;"></span></div>
+      <div class="hint">打开页面 → 开局 → 结束。胜负是结束时的结果</div>
+      <div class="funnel" id="niuFunnel"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:10px;">
+    <div class="head"><h2>页面明细</h2></div>
+    <div class="hint">按地址统计的浏览量，取前 12 个</div>
+    <table class="paths"><thead><tr><th>页面</th><th>产品</th><th class="num">PV</th></tr></thead><tbody id="pageRows"></tbody></table>
+  </div>
+
+  <div class="section">简历与订阅</div>
+  <div class="grid">
+    <div class="card">
+      <div class="head"><h2>简历工具漏斗</h2></div>
+      <div class="hint">访问工具 → 完成引导 → 提交 AI/导入 → 导出或分享</div>
+      <div class="funnel" id="funnel"></div>
+    </div>
+    <div class="card">
+      <div class="head"><h2>Newsletter</h2><span class="hint" id="subMeta" style="margin-bottom:0;"></span></div>
+      <div class="hint">最近 12 位，邮箱脱敏</div>
+      <div class="sub-list" id="subList"></div>
+      <div class="head" style="margin-top:14px;"><h2>AI 调用</h2></div>
+      <div class="hint" id="aiHint">代理计次，不等于前端点击</div>
       <div class="ai-bars" id="aiBars"></div>
     </div>
   </div>
 
-  <!-- 漏斗 -->
-  <div class="card">
-    <div class="head"><h2>简历工具漏斗</h2></div>
-    <div class="hint">访问工具 → 完成引导 → 提交 AI/导入 → 导出或分享</div>
-    <div class="funnel" id="funnel"></div>
-  </div>
-
   <details>
     <summary>数据口径</summary>
-    PV 为 page_view 次数；切天为 UTC；日活加总是按天 IP 去重后再相加。环比 = 与本区间同长度的上一区间对比。订阅转化率 = 订阅数 ÷ 首页 PV。漏斗分母为上一层次数。打开打印框即计入导出，取消打印仍计数。AI 提交不等于接口成功。
+    PV 为 page_view 次数；切天为 UTC；日活加总是按天 IP 去重后再相加。环比 = 与本区间同长度的上一区间对比。IQ 完成率 = iq_complete ÷ iq_start。牛了个牛的胜负按开局计。简历打开打印框即计入导出。AI 调用是 Worker 代理计次。看板页本身不计入浏览量。
+    终端、系统、浏览器语言和 IP 地区只在页面访问时上报。地区不保存 IP 地址。
   </details>
 </div>
 
@@ -188,6 +234,8 @@ details summary{cursor:pointer;color:#a5b4fc;}
 <script>
 var API = 'https://api.jayzzhang.online';
 var KEY = 'jz_stats_token';
+var SAME = location.pathname.indexOf('/ops') === 0;
+function apiPath(path){ return (SAME ? '/ops' : '') + path; }
 var COLORS = ['#818cf8','#34d399','#fbbf24','#f472b6','#38bdf8','#a78bfa','#fb7185','#2dd4bf'];
 var PAGE_NAME = {
   '/': '首页',
@@ -220,10 +268,63 @@ function esc(s){ return String(s).replace(/[&<>"]/g,function(c){return ({'&':'&a
 function pageName(p){
   if (PAGE_NAME[p]) return PAGE_NAME[p];
   if (p.indexOf('/blog/') === 0) return '博客文章';
+  if (p.indexOf('/apps/cognitive-profile') === 0 || p.indexOf('/cognitive-profile') === 0 || p === '/iq' || p === '/iq/') return 'IQ 测试';
+  if (p.indexOf('/apps/niu') === 0 || p === '/niu' || p === '/niu/') return '牛了个牛';
+  if (p.indexOf('resume-builder') >= 0) return '简历';
+  if (p.indexOf('viral-calculator') >= 0) return '裂变计算';
+  if (p.indexOf('haloflux') >= 0) return 'HALOFLUX';
   if (p.indexOf('/projects/') === 0) return '项目详情';
   if (p.indexOf('/tags/') === 0) return '标签';
   if (p.indexOf('/ops') === 0) return '看板';
   return p || '/';
+}
+function productOf(p){
+  if (p.indexOf('cognitive-profile') >= 0 || p === '/iq' || p === '/iq/') return 'IQ 测试';
+  if (p.indexOf('/niu') >= 0) return '牛了个牛';
+  if (p.indexOf('resume-builder') >= 0) return '简历';
+  if (p.indexOf('viral-calculator') >= 0) return '裂变计算';
+  if (p.indexOf('haloflux') >= 0) return 'HALOFLUX';
+  if (p.indexOf('/blog') === 0) return '博客';
+  if (p.indexOf('/projects') === 0) return '作品';
+  if (p === '/' || p === '') return '首页';
+  return '其他';
+}
+function iqLang(p){
+  if (p.indexOf('/cognitive-profile/en') >= 0) return '英语';
+  if (p.indexOf('/cognitive-profile/fr') >= 0) return '法语';
+  if (p.indexOf('/cognitive-profile/es') >= 0) return '西语';
+  if (p.indexOf('/cognitive-profile/zh-cn') >= 0) return '简体中文';
+  if (p.indexOf('cognitive-profile') >= 0 || p === '/iq' || p === '/iq/') return '中文三档';
+  return '';
+}
+function eventSum(events, prefix){
+  return events[prefix] || 0;
+}
+function bars(target, rows){
+  var max = Math.max.apply(null, rows.map(function(row){ return row.v; }).concat([1]));
+  document.getElementById(target).innerHTML = rows.length ? rows.map(function(row){
+    return '<div class="ai-row' + (row.wide ? ' wide' : '') + '"><span class="lbl">' + esc(row.name) + '</span><div class="barw"><div class="barf" style="width:' + (row.v / max * 100) + '%"></div></div><span class="num">' + fmt(row.v) + '</span></div>';
+  }).join('') : '<div class="hint">这个区间还没有数据</div>';
+}
+function labelRows(map, nameOf){
+  return Object.keys(map || {}).map(function(key){ return { name: nameOf(key), v: map[key], wide: true }; })
+    .sort(function(a, b){ return b.v - a.v; });
+}
+function termName(key){ return { pc: 'PC', h5: 'H5', unknown: '未识别', other: '其他' }[key] || key; }
+function osName(key){ return { ios: 'iOS', android: 'Android', windows: 'Windows', macos: 'macOS', linux: 'Linux', chromeos: 'ChromeOS', other: '其他', unknown: '未识别' }[key] || key; }
+function langName(key){
+  var primary = String(key).split('-')[0];
+  var names = { zh: '中文', en: '英语', fr: '法语', es: '西语', ja: '日语', ko: '韩语', de: '德语', pt: '葡语', it: '意大利语', ru: '俄语', unknown: '未识别' };
+  if (key === 'other') return '其他';
+  return names[primary] ? (String(key).indexOf('-') > 0 ? names[primary] + ' · ' + key : names[primary]) : key;
+}
+function geoName(key){
+  if (key === 'unknown') return '未识别';
+  if (key === 'other') return '其他';
+  var parts = String(key).split('-');
+  var names = { CN: '中国', SG: '新加坡', US: '美国', JP: '日本', KR: '韩国', HK: '中国香港', TW: '中国台湾', MO: '中国澳门', GB: '英国', DE: '德国', FR: '法国', ES: '西班牙', IT: '意大利', BR: '巴西', AU: '澳大利亚', CA: '加拿大', IN: '印度', ID: '印度尼西亚', TH: '泰国', VN: '越南', MY: '马来西亚', PH: '菲律宾', NL: '荷兰' };
+  var country = names[parts[0]] || parts[0];
+  return parts[1] ? country + ' · ' + parts[1] : country;
 }
 function niceMax(v){
   if (v <= 0) return 1;
@@ -272,14 +373,19 @@ function login(e){
 }
 function logout(){ sessionStorage.removeItem(KEY); location.reload(); }
 async function boot(){
-  if (!token()) return;
+  if (!token() && SAME) {
+    var probe = await fetch('/ops/stats?days=1', { credentials: 'same-origin' });
+    if (!probe.ok) return;
+  } else if (!token()) return;
   document.getElementById('gate').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
   await load();
 }
 
 async function fetchJson(path){
-  var res = await fetch(API + path, { headers: { Authorization: 'Bearer ' + token() } });
+  var headers = {};
+  if (token()) headers.Authorization = 'Bearer ' + token();
+  var res = await fetch((SAME ? '' : API) + apiPath(path), { headers: headers, credentials: 'same-origin' });
   if (res.status === 401) {
     sessionStorage.removeItem(KEY);
     document.getElementById('gate').classList.remove('hidden');
@@ -339,18 +445,22 @@ function render(stats, subs, days){
   var subCrCur = homePv ? (subCurCount / homePv * 100) : 0;
 
   // ── KPI
+  var iqDone = eventSum(agg.events, 'iq_complete');
+  var iqDonePrev = eventSum(prevAgg.events, 'iq_complete');
+  var niuStart = eventSum(agg.events, 'niu_start');
+  var niuStartPrev = eventSum(prevAgg.events, 'niu_start');
   document.getElementById('kPv').textContent = fmt(agg.pv);
   document.getElementById('kUv').textContent = fmt(agg.dau);
-  document.getElementById('kSub').textContent = fmt(subTotal);
-  document.getElementById('kSubCr').textContent = subCr;
-  document.getElementById('kResumePv').textContent = fmt(agg.resumePv);
+  document.getElementById('kIq').textContent = fmt(iqDone);
+  document.getElementById('kNiu').textContent = fmt(niuStart);
   document.getElementById('kOut').textContent = fmt(agg.out);
+  document.getElementById('kAi').textContent = fmt(agg.calls);
   setDelta('dPv', agg.pv, prevAgg.pv);
   setDelta('dUv', agg.dau, prevAgg.dau);
-  setDelta('dSub', subCurCount, subPrevCount);
-  setDelta('dSubCr', subCrCur, subCrPrev);
-  setDelta('dResumePv', agg.resumePv, prevAgg.resumePv);
+  setDelta('dIq', iqDone, iqDonePrev);
+  setDelta('dNiu', niuStart, niuStartPrev);
   setDelta('dOut', agg.out, prevAgg.out);
+  setDelta('dAi', agg.calls, prevAgg.calls);
 
   // ── 图表:全站每日
   var dates = cur.map(function(d){ return d.day.slice(5); });
@@ -358,9 +468,8 @@ function render(stats, subs, days){
   document.getElementById('chartAll').innerHTML = barChart(dates, dailyPv, cur.map(function(d){ return d.day; }), '日期', 'PV');
 
   // ── 页面总量(Top 8)
-  var pagesTotal = agg.pagesByName;
-  var mergedItems = Object.keys(pagesTotal).map(function(n){ return {name:n, v:pagesTotal[n]}; })
-    .sort(function(a,b){ return b.v-a.v; }).slice(0, 8);
+  var mergedItems = Object.keys(agg.products).map(function(name){ return {name:name, v:agg.products[name]}; })
+    .sort(function(a,b){ return b.v-a.v; });
   document.getElementById('chartPages').innerHTML = barChart(
     mergedItems.map(function(i){ return i.name; }),
     mergedItems.map(function(i){ return i.v; }),
@@ -380,8 +489,41 @@ function render(stats, subs, days){
     return '<span><i style="background:' + s.color + '"></i>' + esc(s.name) + '</span>';
   }).join('');
 
-  // ── AI 分布
-  var aiKinds = { polish: 'AI 润色', rewrite: '单段改写', import: '简历导入', jd: '按 JD 改' };
+  var refRows = Object.keys(agg.referrers).map(function(name){ return {name:name || '直接访问', v:agg.referrers[name]}; })
+    .sort(function(a,b){ return b.v-a.v; }).slice(0, 8);
+  document.getElementById('refMeta').textContent = refRows.length ? 'Top ' + refRows.length : '';
+  bars('refList', refRows);
+
+  bars('termBars', labelRows(agg.labels.terminal, termName));
+  bars('osBars', labelRows(agg.labels.os, osName));
+  bars('geoBars', labelRows(agg.labels.region, geoName).slice(0, 8));
+  bars('langBars', labelRows(agg.labels.lang, langName).slice(0, 6));
+
+  var langRows = Object.keys(agg.langs).map(function(name){ return {name:name, v:agg.langs[name]}; })
+    .sort(function(a,b){ return b.v-a.v; });
+  bars('iqLang', langRows);
+
+  var iqStart = eventSum(agg.events, 'iq_start');
+  var iqOpen = agg.products['IQ 测试'] || 0;
+  document.getElementById('iqMeta').textContent = iqStart ? '完成率 ' + Math.round(iqDone / iqStart * 100) + '%' : '';
+  drawFunnel('iqFunnel', [
+    { name: '1. 打开页面', v: iqOpen },
+    { name: '2. 开始测验', v: iqStart },
+    { name: '3. 完成', v: iqDone }
+  ]);
+  var niuOpen = agg.products['牛了个牛'] || 0;
+  var niuEnd = eventSum(agg.events, 'niu_win') + eventSum(agg.events, 'niu_lose');
+  document.getElementById('niuMeta').textContent = niuStart ? '胜率 ' + Math.round(eventSum(agg.events, 'niu_win') / niuStart * 100) + '%' : '';
+  drawFunnel('niuFunnel', [
+    { name: '1. 打开页面', v: niuOpen },
+    { name: '2. 开局', v: niuStart },
+    { name: '3. 结束', v: niuEnd }
+  ]);
+
+  document.getElementById('pageRows').innerHTML = pageItems.slice(0, 12).map(function(item){
+    return '<tr><td>' + esc(pageName(item.k)) + '<span class="path">' + esc(item.k) + '</span></td><td>' + esc(productOf(item.k)) + '</td><td class="num">' + fmt(item.v) + '</td></tr>';
+  }).join('') || '<tr><td colspan="3">还没有页面访问</td></tr>';
+
   var aiEvents = agg.events || {};
   var aiCounts = {
     polish: (aiEvents.resume_ai_polish_run || 0),
@@ -389,17 +531,19 @@ function render(stats, subs, days){
     import: (aiEvents.resume_import_run || 0),
     jd: (aiEvents.resume_jd_run || 0)
   };
-  var aiMax = Math.max(aiCounts.polish, aiCounts.rewrite, aiCounts.import, aiCounts.jd, 1);
-  document.getElementById('aiBars').innerHTML = Object.keys(aiKinds).map(function(k){
-    var v = aiCounts[k];
-    var w = v / aiMax * 100;
-    return '<div class="ai-row"><span class="lbl">' + aiKinds[k] + '</span><div class="barw"><div class="barf" style="width:' + w + '%"></div></div><span class="num">' + fmt(v) + '</span></div>';
-  }).join('');
+  bars('aiBars', [
+    { name: 'AI 润色', v: aiCounts.polish },
+    { name: '单段改写', v: aiCounts.rewrite },
+    { name: '简历导入', v: aiCounts.import },
+    { name: '按 JD 改', v: aiCounts.jd },
+    { name: 'IQ 报告', v: aiEvents.iq_ai_ok || 0 }
+  ]);
+  document.getElementById('aiHint').textContent = '代理计次 ' + fmt(agg.calls) + '，不等于前端点击';
 
   // ── 订阅列表
   var recent = subList.slice().sort(function(a,b){
     return (b.ts || '').localeCompare(a.ts || '');
-  }).slice(0, 20);
+  }).slice(0, 12);
   document.getElementById('subMeta').textContent = '共 ' + subTotal + ' 位 · 本期新增 ' + subCurCount;
   document.getElementById('subList').innerHTML = recent.length
     ? recent.map(function(s){
@@ -412,7 +556,7 @@ function render(stats, subs, days){
   var s1 = agg.events.resume_onboard || 0;
   var s2 = aiCounts.polish + aiCounts.rewrite + aiCounts.import + aiCounts.jd;
   var s3 = agg.out;
-  drawFunnel([
+  drawFunnel('funnel', [
     { name: '1. 访问简历页', v: s0 },
     { name: '2. 完成引导', v: s1 },
     { name: '3. 提交 AI / 导入', v: s2 },
@@ -421,13 +565,19 @@ function render(stats, subs, days){
 }
 
 function aggregate(rows){
-  var pv = 0, dau = 0, events = {}, pages = {}, pageDaily = {}, pagesByName = {};
-  var dates = rows.map(function(d){ return d.day.slice(5); });
+  var pv = 0, dau = 0, calls = 0, events = {}, pages = {}, pageDaily = {}, pagesByName = {}, products = {}, referrers = {}, langs = {};
+  var labels = { terminal: {}, os: {}, lang: {}, region: {} };
   rows.forEach(function(d, i){
     var t = d.traffic || {};
     pv += t.pv || 0;
     dau += t.uv || 0;
+    calls += d.calls || 0;
     Object.keys(t.events || {}).forEach(function(k){ events[k] = (events[k]||0) + t.events[k]; });
+    Object.keys(t.referrers || {}).forEach(function(k){ referrers[k] = (referrers[k]||0) + t.referrers[k]; });
+    ['terminal', 'os', 'lang', 'region'].forEach(function(field){
+      var source = t.labels && t.labels[field] || {};
+      Object.keys(source).forEach(function(key){ labels[field][key] = (labels[field][key] || 0) + source[key]; });
+    });
     Object.keys(t.pages || {}).forEach(function(k){
       if (k.indexOf('/ops') === 0) return;
       pages[k] = (pages[k]||0) + t.pages[k];
@@ -435,15 +585,19 @@ function aggregate(rows){
       pageDaily[k][i] += t.pages[k] || 0;
       var name = pageName(k);
       pagesByName[name] = (pagesByName[name]||0) + t.pages[k];
+      var product = productOf(k);
+      products[product] = (products[product]||0) + t.pages[k];
+      var lang = iqLang(k);
+      if (lang) langs[lang] = (langs[lang]||0) + t.pages[k];
     });
   });
   var resumePv = 0;
   Object.keys(pages).forEach(function(k){ if (k.indexOf('resume-builder') >= 0) resumePv += pages[k]; });
   var out = (events.resume_export_pdf||0) + (events.resume_download_html||0) + (events.resume_share||0);
-  return { pv:pv, dau:dau, events:events, pages:pages, pageDaily:pageDaily, pagesByName:pagesByName, resumePv:resumePv, out:out, dates:dates };
+  return { pv:pv, dau:dau, calls:calls, events:events, pages:pages, pageDaily:pageDaily, pagesByName:pagesByName, products:products, referrers:referrers, langs:langs, labels:labels, resumePv:resumePv, out:out };
 }
 
-function drawFunnel(steps){
+function drawFunnel(id, steps){
   var max = Math.max.apply(null, steps.map(function(s){ return s.v; }).concat([1]));
   var html = '';
   for (var i = 0; i < steps.length; i++) {
@@ -454,7 +608,7 @@ function drawFunnel(steps){
       html += '<div class="f-conv">转化 ' + rate + '</div>';
     }
   }
-  document.getElementById('funnel').innerHTML = html;
+  document.getElementById(id).innerHTML = html;
 }
 
 /* ── Tooltip ── */

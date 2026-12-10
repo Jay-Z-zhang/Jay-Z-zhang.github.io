@@ -72,7 +72,7 @@ async function handleStats(env, request, url, headers) {
   const auth = request.headers.get('Authorization') || '';
   const bearer = auth.replace(/^Bearer\s+/i, '').trim();
   const token = url.searchParams.get('token') || bearer;
-  if (!env.STATS_TOKEN || !_tokenEqual(token, env.STATS_TOKEN)) {
+  if (arguments[4] !== true && (!env.STATS_TOKEN || !_tokenEqual(token, env.STATS_TOKEN))) {
     return new Response(JSON.stringify({ error: 'unauthorized' }), {
       status: 401,
       headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
@@ -150,7 +150,7 @@ async function handleSubscribers(env, request, url) {
   const auth = request.headers.get('Authorization') || '';
   const bearer = auth.replace(/^Bearer\s+/i, '').trim();
   const token = url.searchParams.get('token') || bearer;
-  if (!env.STATS_TOKEN || !_tokenEqual(token, env.STATS_TOKEN)) {
+  if (arguments[3] !== true && (!env.STATS_TOKEN || !_tokenEqual(token, env.STATS_TOKEN))) {
     return new Response('unauthorized', { status: 401, headers: { 'Cache-Control': 'no-store' } });
   }
   // 列出全部订阅(小规模使用可行,大量应该分页)
@@ -166,8 +166,53 @@ async function handleSubscribers(env, request, url) {
   // list.keys.length 是权威值(sub-count 可能因并发漂移)
   const total = items.length;
   return new Response(JSON.stringify({ total, subscribers: items }, null, 2), {
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': ALLOWED_ORIGINS[0] },
   });
+}
+
+function accessBytes(value) {
+  const text = atob(value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '='));
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return bytes;
+}
+
+let accessKeys = null;
+let accessKeysAt = 0;
+
+async function hasAccess(request, env) {
+  const jwt = request.headers.get('Cf-Access-Jwt-Assertion');
+  if (!jwt || !env.ACCESS_AUD || !env.ACCESS_TEAM) return false;
+  const parts = jwt.split('.');
+  if (parts.length !== 3) return false;
+  let header, payload;
+  try {
+    header = JSON.parse(new TextDecoder().decode(accessBytes(parts[0])));
+    payload = JSON.parse(new TextDecoder().decode(accessBytes(parts[1])));
+  } catch (error) {
+    return false;
+  }
+  const audience = payload.aud;
+  const audienceOk = audience === env.ACCESS_AUD || (Array.isArray(audience) && audience.includes(env.ACCESS_AUD));
+  if (!audienceOk || payload.iss !== `https://${env.ACCESS_TEAM}.cloudflareaccess.com`) return false;
+  if (!payload.exp || payload.exp * 1000 < Date.now()) return false;
+  if (!accessKeys || Date.now() - accessKeysAt > 3600000) {
+    const response = await fetch(`https://${env.ACCESS_TEAM}.cloudflareaccess.com/cdn-cgi/access/certs`);
+    if (!response.ok) return false;
+    const data = await response.json();
+    accessKeys = data.keys || [];
+    accessKeysAt = Date.now();
+  }
+  const jwk = accessKeys.find(key => key.kid === header.kid);
+  if (!jwk) return false;
+  const key = await crypto.subtle.importKey(
+    'jwk',
+    { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['verify'],
+  );
+  return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, accessBytes(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
 }
 
 function jsonErr(headers, status, msg) {
@@ -237,7 +282,29 @@ function sanitizePath(p) {
   return p.slice(0, 120);
 }
 
-async function logTrack(env, { e, p, r, v, ip, day }) {
+function bumpLabel(map, key, limit) {
+  if (!key) return;
+  if (map[key] || Object.keys(map).length < limit) map[key] = (map[key] || 0) + 1;
+  else map.other = (map.other || 0) + 1;
+}
+
+function visitLabels(request, client) {
+  const cf = request.cf || {};
+  const country = String(cf.country || '').toUpperCase();
+  const regionCode = String(cf.regionCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  const knownCountry = /^[A-Z]{2}$/.test(country) && country !== 'XX' && country !== 'T1';
+  const source = client && typeof client === 'object' ? client : {};
+  const os = ['ios', 'android', 'windows', 'macos', 'linux', 'chromeos', 'other'].includes(source.o) ? source.o : 'unknown';
+  const lang = String(source.l || '').toLowerCase().replace(/[^a-z-]/g, '').slice(0, 12) || 'unknown';
+  return {
+    terminal: source.t === 'h5' || source.t === 'pc' ? source.t : 'unknown',
+    os,
+    lang,
+    region: knownCountry ? (regionCode ? `${country}-${regionCode}` : country) : 'unknown',
+  };
+}
+
+async function logTrack(env, { e, p, r, v, ip, day, labels }) {
   if (!env.RATE_LIMIT) return;
   const ipHash = await sha256Hex(ip + '|t|' + day);
   const dayKey = `t:${day}`;
@@ -258,6 +325,17 @@ async function logTrack(env, { e, p, r, v, ip, day }) {
       } else {
         s.uv = uids.length;
       }
+      if (labels) {
+        s.labels = s.labels || { terminal: {}, os: {}, lang: {}, region: {} };
+        s.labels.terminal = s.labels.terminal || {};
+        s.labels.os = s.labels.os || {};
+        s.labels.lang = s.labels.lang || {};
+        s.labels.region = s.labels.region || {};
+        bumpLabel(s.labels.terminal, labels.terminal, 4);
+        bumpLabel(s.labels.os, labels.os, 8);
+        bumpLabel(s.labels.lang, labels.lang, 20);
+        bumpLabel(s.labels.region, labels.region, 40);
+      }
     }
     s.events[e] = (s.events[e] || 0) + 1;
     if (v) {
@@ -276,12 +354,14 @@ async function handleTrack(request, env, ctx, headers) {
   ctx.waitUntil(env.RATE_LIMIT.put(hourKey, String(c + 1), { expirationTtl: 3600 }));
 
   let e = '', p = '', r = '', v = '';
+  let labels = null;
   if (request.method === 'GET') {
     const url = new URL(request.url);
     e = url.searchParams.get('e') || '';
     p = url.searchParams.get('p') || '';
     r = url.searchParams.get('r') || '';
     v = url.searchParams.get('v') || '';
+    labels = { t: url.searchParams.get('t') || '', o: url.searchParams.get('o') || '', l: url.searchParams.get('l') || '' };
   } else {
     let body = {};
     try { body = JSON.parse(await request.text() || '{}'); } catch (err) { body = {}; }
@@ -289,6 +369,7 @@ async function handleTrack(request, env, ctx, headers) {
     p = body.p || '';
     r = body.r || '';
     v = body.v || '';
+    labels = body.d || null;
   }
   if (!TRACK_EVENTS.has(e)) return new Response(null, { status: 204, headers });
   p = sanitizePath(p);
@@ -296,7 +377,7 @@ async function handleTrack(request, env, ctx, headers) {
   v = TRACK_PROP_EVENTS.has(e) ? String(v).replace(/[^\w\-\u4e00-\u9fff]/g, '').slice(0, 32) : '';
 
   const day = new Date().toISOString().slice(0, 10);
-  ctx.waitUntil(logTrack(env, { e, p, r, v, ip, day }));
+  ctx.waitUntil(logTrack(env, { e, p, r, v, ip, day, labels: e === 'page_view' ? visitLabels(request, labels) : null }));
   return new Response(null, { status: 204, headers });
 }
 
@@ -312,6 +393,12 @@ export default {
 
     if (url.pathname === '/t' && (request.method === 'GET' || request.method === 'POST')) {
       return handleTrack(request, env, ctx, headers);
+    }
+
+    if (request.method === 'GET' && (url.pathname === '/ops/stats' || url.pathname === '/ops/subscribers')) {
+      const trusted = await hasAccess(request, env);
+      if (url.pathname === '/ops/stats') return handleStats(env, request, url, headers, trusted);
+      return handleSubscribers(env, request, url, trusted);
     }
 
     // GET /stats?token=xxx&days=14 — PMF 数据查询接口
